@@ -383,7 +383,7 @@ class Overlay {
   }
 
   /** The remembered (or given) position and size, kept inside the window; none = docked to its side. */
-  applyGeometry(g = JSON.parse(localStorage.getItem(STORE_GEOMETRY) ?? 'null')) {
+  applyGeometry(g = readJson(localStorage.getItem(STORE_GEOMETRY))) { // a corrupt value must not stop the overlay
     const style = this.el.panel.style;
     if (!g) {
       for (const k of ['left', 'top', 'width', 'height', 'right', 'bottom']) style[k] = '';

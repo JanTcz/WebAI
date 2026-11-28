@@ -298,3 +298,23 @@ test('static: mimeType', () => {
   assert.equal(mimeType('a.PNG'), 'image/png');
   assert.equal(mimeType('noext'), 'application/octet-stream');
 });
+
+test('inject: a page that is not UTF-8 keeps its bytes (windows-1250 letters survive)', async () => {
+  const page = Buffer.from([...Buffer.from('<p>'), 0x9e, 0x6c, 0x9d, 0x6f, 0x75, 0xe8, 0x6b, 0xfd, ...Buffer.from('</p></body>')]); // "žluťoučký" in windows-1250
+  const s = await listen((req, res) => htmlTransformer((html) => html.replace('</body>', '<script></script></body>'))(req, res, () => {
+    res.setHeader('content-type', 'text/html; charset=windows-1250');
+    res.end(page);
+  }));
+  try {
+    const bytes = await new Promise((resolve, reject) => {
+      http.get({ port: s.port, host: '127.0.0.1', path: '/', headers: { accept: 'text/html' } }, (res) => {
+        const parts = [];
+        res.on('data', (c) => parts.push(c));
+        res.on('end', () => resolve(Buffer.concat(parts)));
+      }).on('error', reject);
+    });
+    assert.deepEqual(bytes, Buffer.concat([page.subarray(0, page.length - 7), Buffer.from('<script></script></body>')]));
+  } finally {
+    s.close();
+  }
+});

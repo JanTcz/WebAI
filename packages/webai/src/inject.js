@@ -53,7 +53,12 @@ export function htmlTransformer(transform) {
       if (chunks === false) return res.end(chunk, encoding, cb);
       if (chunk != null) chunks.push(toBuffer(chunk, encoding));
       restore();
-      const body = Buffer.from(transform(Buffer.concat(chunks).toString('utf8'), req));
+      const raw = Buffer.concat(chunks);
+      // A page that isn't valid UTF-8 (windows-1250, ISO-8859-x from older PHP or Django) goes through as
+      // bytes one to one: decoding it as UTF-8 would turn its accented letters into U+FFFD for good.
+      const text = raw.toString('utf8');
+      const charset = Buffer.from(text, 'utf8').equals(raw) ? 'utf8' : 'latin1';
+      const body = Buffer.from(transform(charset === 'utf8' ? text : raw.toString('latin1'), req), charset);
       if (!res.headersSent) {
         res.removeHeader('content-length');
         res.setHeader('content-length', body.length);
