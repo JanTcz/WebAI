@@ -35,9 +35,10 @@ export function customAgent(opts = {}) {
         throw new Error(editable ? 'Enter a command for "Other" in the settings (⚙).' : 'The command for "Other" is not set in the config (custom.command).');
       }
       const usesPrompt = template.includes('{prompt}');
-      const line = template
-        .replaceAll('{prompt}', shellQuote(prompt))
-        .replaceAll('{session}', shellQuote(sessionId));
+      // One pass with a function: a string replacement would treat `$'`, `$&`, `$$` in the prompt as
+      // patterns (and break the quoting), and a `{session}` inside the prompt would be replaced too.
+      const values = { prompt: shellQuote(prompt), session: shellQuote(sessionId) };
+      const line = template.replace(/\{(prompt|session)\}/g, (_, name) => values[name]);
       // Always POSIX sh: with fish or nushell the template and quotes would mean something else.
       return { cmd: '/bin/sh', args: ['-c', line], stdin: !usesPrompt, promptInArgs: usesPrompt };
     },

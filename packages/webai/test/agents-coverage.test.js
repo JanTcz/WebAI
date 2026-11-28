@@ -334,6 +334,9 @@ test('custom: command validation and exit handling', () => {
   const stdin = customAgent({ command: 'cat' }).command({ sessionId: 's', prompt: 'p' });
   assert.deepEqual(stdin, { cmd: '/bin/sh', args: ['-c', 'cat'], stdin: true, promptInArgs: false });
   assert.equal(customAgent({ editable: true, command: 'a' }).command({ sessionId: 's', settings: { command: 'b {session}' }, prompt: 'p' }).args[1], "b 's'");
+  // `$'`, `$&`, `$$` and `{session}` in the prompt stay literal, the quoting holds
+  const tricky = customAgent({ command: "aider --message {prompt} --file 'a b' {session}" }).command({ sessionId: 'id', prompt: "price $' now $& $$5 {session}" });
+  assert.equal(tricky.args[1], "aider --message 'price $'\\'' now $& $$5 {session}' --file 'a b' 'id'");
   const a = customAgent();
   const x = {};
   assert.deepEqual(a.parse('hi', x), [{ type: 'delta', text: 'hi\n', plain: true }]);
