@@ -43,7 +43,20 @@ test('editor: paths stay inside the site, no escaping and no hidden files', asyn
   const { cleanPath } = await import('./editor.js');
   assert.equal(cleanPath('./img/a.png'), 'img/a.png');
   assert.equal(cleanPath('/index.html'), 'index.html');
-  for (const bad of ['../x.html', 'a//b', 'a/../b', '.git/config', 'img/.DS_Store', '', 'a\\b', null]) assert.equal(cleanPath(bad), null, bad);
+  for (const bad of ['../x.html', 'a//b', 'a/../b', '.git/config', 'img/.DS_Store', '', 'a\\b', 'a#b.html', 'a?.css', null]) assert.equal(cleanPath(bad), null, bad);
+});
+
+test('editor: ZIP sizes are checked before unpacking; Windows separators and ./ paths work', async () => {
+  const { createZip, readZip } = await import('./zip.js');
+  const { prepareUpload } = await import('./editor.js');
+  const zip = await createZip([['a.txt', 'x'.repeat(2000)], ['b.txt', 'y'.repeat(2000)]]);
+  await assert.rejects(readZip(zip, { maxFile: 1000 }), /a\.txt in the ZIP is larger/);
+  await assert.rejects(readZip(zip, { maxTotal: 3000 }), /unpacks to more than/);
+  assert.equal((await readZip(zip, { maxFile: 2000, maxTotal: 4000 })).length, 2);
+  const win = await prepareUpload([{ path: 's.zip', blob: await createZip([['site\\index.html', '<p>'], ['site\\css\\a.css', 'p{}']]) }]);
+  assert.deepEqual(Object.keys(win.files).sort(), ['css/a.css', 'index.html']);
+  const dot = await prepareUpload([{ path: 's.zip', blob: await createZip([['./index.html', '<p>']]) }]);
+  assert.equal(dot.replace, true);
 });
 
 test('editor: an uploaded ZIP with a site folder replaces the site, single files are added', async () => {
@@ -99,4 +112,16 @@ test('editor: a custom endpoint is used only for the custom provider and is drop
   h.setSettings({ browser: { provider: 'openrouter' } });
   assert.equal(h.settings.baseUrl, undefined);
   assert.equal(h.baseUrl, 'https://openrouter.ai/api/v1');
+});
+
+test('editor: read_file returns a page of lines and says how to read on', async () => {
+  const { Harness } = await import('./editor.js');
+  const h = new Harness({ 'big.css': Array.from({ length: 1000 }, (_, i) => `.c${i + 1}{}`).join('\n'), 'long.html': 'x'.repeat(2000) });
+  const read = (args) => h.execute({ id: 'c', function: { name: 'read_file', arguments: JSON.stringify(args) } });
+  const first = await read({ path: 'big.css' });
+  assert.ok(first.startsWith('1\t.c1{}'));
+  assert.match(first, /400\t\.c400\{\}\n… 600 more lines: read again with offset 401\.$/);
+  const last = await read({ path: 'big.css', offset: 801 });
+  assert.ok(last.startsWith('801\t.c801{}') && last.endsWith('1000\t.c1000{}'));
+  assert.equal((await read({ path: 'long.html' })).length, '1\t'.length + 501); // very long lines are cut
 });

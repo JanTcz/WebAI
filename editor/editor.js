@@ -14,6 +14,8 @@ const ORIGINAL_FILES = ['index.html', 'styles.css'];
 const TEXT_EXT = /\.(html?|css|m?js|json|svg|txt|md|xml|webmanifest)$/i;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_SITE_BYTES = 50 * 1024 * 1024;
+/** Lines per read_file call. */
+const READ_LINES = 400;
 const MAX_STEPS = 15;
 const MAX_EVENTS = 300;
 
@@ -144,7 +146,7 @@ saying what you changed and where.`;
 
 const TOOLS = [
   tool('list_files', 'List the site files with their sizes.', {}),
-  tool('read_file', 'Read a file. Each line is prefixed with its number and a tab, which are not part of the content.', { path: { type: 'string' } }, ['path']),
+  tool('read_file', `Read a file, up to ${READ_LINES} lines at a time from line \`offset\` (default 1). Each line is prefixed with its number and a tab, which are not part of the content.`, { path: { type: 'string' }, offset: { type: 'integer' } }, ['path']),
   tool(
     'edit_file',
     'Replace an exact, unique piece of text in a file. Include enough surrounding text to make old_text unique.',
@@ -248,7 +250,8 @@ export const isText = (path) => TEXT_EXT.test(path);
 export function cleanPath(p) {
   if (typeof p !== 'string') return null;
   const parts = p.trim().replace(/^\.?\/+/, '').split('/');
-  if (parts.some((x) => !x || x === '.' || x === '..' || x.startsWith('.') || x.includes('\\'))) return null;
+  // `#` and `?` would cut the file's URL in the preview short.
+  if (parts.some((x) => !x || x === '.' || x === '..' || x.startsWith('.') || /[\\#?]/.test(x))) return null;
   return parts.join('/');
 }
 
@@ -702,7 +705,12 @@ export class Harness {
       case 'read_file': {
         if (content == null) return missing();
         if (typeof content !== 'string') return binary();
-        return content.split('\n').map((l, i) => `${i + 1}\t${l}`).join('\n');
+        // A page at a time: a whole big stylesheet would make every later request too large for the proxy.
+        const lines = content.split('\n');
+        const from = Math.max(1, Math.floor(Number(args.offset) || 1));
+        const page = lines.slice(from - 1, from - 1 + READ_LINES).map((l, i) => `${from + i}\t${l.length > 500 ? `${l.slice(0, 500)}…` : l}`);
+        const more = from - 1 + READ_LINES < lines.length ? `\n… ${lines.length - (from - 1 + READ_LINES)} more lines: read again with offset ${from + READ_LINES}.` : '';
+        return page.join('\n') + more;
       }
       case 'edit_file': {
         const text = content;
@@ -895,7 +903,10 @@ async function startPreviewWorker() {
   // `navigator.serviceWorker.ready` would never resolve: this page is outside the preview/ scope.
   const sw = reg.active ?? reg.waiting ?? reg.installing;
   if (sw.state !== 'activated') {
-    await new Promise((resolve) => sw.addEventListener('statechange', () => sw.state === 'activated' && resolve()));
+    await new Promise((resolve, reject) => sw.addEventListener('statechange', () => {
+      if (sw.state === 'activated') resolve();
+      if (sw.state === 'redundant') reject(new Error('The site preview could not start (its service worker failed to install). Reload the page.'));
+    }));
   }
 }
 
@@ -930,11 +941,12 @@ export async function prepareUpload(items) {
   let list = [];
   for (const { path, blob } of items) {
     if (/\.zip$/i.test(path)) {
-      for (const e of await readZip(blob)) list.push({ path: e.path, blob: new Blob([e.data]) });
+      for (const e of await readZip(blob, { maxFile: MAX_FILE_BYTES, maxTotal: MAX_SITE_BYTES })) list.push({ path: e.path, blob: new Blob([e.data]) });
     } else list.push({ path, blob });
   }
   const skipped = list.filter((f) => cleanPath(f.path) == null || f.path.startsWith('__MACOSX/')).map((f) => f.path);
-  list = list.filter((f) => !skipped.includes(f.path));
+  // The cleaned path from here on: `./index.html` is `index.html` (and replaces the site).
+  list = list.filter((f) => !skipped.includes(f.path)).map((f) => ({ ...f, path: cleanPath(f.path) }));
   // The site's root is the folder of the topmost index.html (ZIPs often wrap the
   // site in a folder or two, e.g. project/dist/); files outside it are skipped.
   const index = list.map((f) => f.path).filter((p) => /(^|\/)index\.html?$/i.test(p)).sort((a, b) => a.split('/').length - b.split('/').length)[0];
@@ -999,8 +1011,10 @@ export async function main() {
   let files = await loadFiles();
   const legacy = load(STORE.files, null); // earlier versions of the editor kept files in localStorage
   if (!Object.keys(files).length) files = legacy ?? (await originalFiles());
+  // Written only when they don't come from storage already (the first visit, or the old localStorage format):
+  // rewriting everything on every load could lose the site if the tab closed meanwhile.
+  if (legacy || !(await loadFiles().then((f) => Object.keys(f).length))) await persistAll(files);
   if (legacy) localStorage.removeItem(STORE.files);
-  await persistAll(files);
 
   const harness = new Harness(files);
   // Sign in / out from the panel's settings, under the provider.

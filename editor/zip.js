@@ -68,7 +68,7 @@ function header(sig, { method, time, date, crc, csize, usize, name, offset }) {
  * @param {Blob | Uint8Array} zip
  * @returns {Promise<{ path: string, data: Uint8Array }[]>} files only, folders are skipped
  */
-export async function readZip(zip) {
+export async function readZip(zip, { maxFile = Infinity, maxTotal = Infinity } = {}) {
   const buf = await toBytes(zip);
   const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let end = buf.length - 22;
@@ -77,18 +77,24 @@ export async function readZip(zip) {
   const count = v.getUint16(end + 10, true);
   let p = v.getUint32(end + 16, true);
   const out = [];
+  let total = 0;
   for (let n = 0; n < count; n++) {
     if (v.getUint32(p, true) !== 0x02014b50) throw new Error('Corrupted ZIP.');
     const flags = v.getUint16(p + 8, true);
     const method = v.getUint16(p + 10, true);
     const csize = v.getUint32(p + 20, true);
+    const usize = v.getUint32(p + 24, true);
     const nameLen = v.getUint16(p + 28, true);
     const skip = nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
     const local = v.getUint32(p + 42, true);
-    const path = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nameLen));
+    // Old Windows tools write `\` as the separator.
+    const path = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nameLen)).replace(/\\/g, '/');
     p += 46 + skip;
     if (path.endsWith('/')) continue;
     if (flags & 1) throw new Error(`Encrypted file in ZIP: ${path}`);
+    // Sizes from the directory, before anything is unpacked: a small ZIP bomb must not fill the memory.
+    if (usize > maxFile) throw new Error(`${path} in the ZIP is larger than ${Math.round(maxFile / 1024 / 1024)} MB.`);
+    if ((total += usize) > maxTotal) throw new Error(`The ZIP unpacks to more than ${Math.round(maxTotal / 1024 / 1024)} MB.`);
     const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
     const body = buf.subarray(start, start + csize);
     if (method === 0) out.push({ path, data: body });
