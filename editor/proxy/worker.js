@@ -7,10 +7,12 @@
 
 const DEFAULTS = {
   UPSTREAM_URL: 'https://openrouter.ai/api/v1',
-  MODEL: 'poolside/laguna-s-2.1:free',
+  // A router: the gateway picks a free model available right now.
+  MODEL: 'openrouter/free',
   // Comma-separated; a trailing `*` = prefix.
   ALLOWED_ORIGINS: 'https://jantcz.github.io,http://localhost:4500,http://127.0.0.1:4500',
-  ALLOWED_MODELS: 'poolside/laguna-s-2.1:free,cohere/north-mini-code:free,nvidia/nemotron-3-super-120b-a12b:free,kilo-auto/free',
+  // Free models only: IDs ending in `:free` or `/free` (routers), plus any listed here.
+  ALLOWED_MODELS: '',
   MAX_BODY_BYTES: '200000',
   MAX_TOKENS: '4096',
   RATE_PER_MINUTE: '20',
@@ -52,17 +54,18 @@ export default {
     }
 
     // Only what the editor needs; other parameters (and other models) are dropped.
-    const allowed = cfg.ALLOWED_MODELS.split(',').map((m) => m.trim());
+    const allowed = cfg.ALLOWED_MODELS.split(',').map((m) => m.trim()).filter(Boolean);
+    const isAllowed = (m) => typeof m === 'string' && (/(:|\/)free$/.test(m) || allowed.includes(m));
     const upstreamBody = {
-      model: allowed.includes(body.model) ? body.model : cfg.MODEL,
+      model: isAllowed(body.model) ? body.model : cfg.MODEL,
       messages: Array.isArray(body.messages) ? body.messages : [],
       ...(Array.isArray(body.tools) ? { tools: body.tools, tool_choice: 'auto' } : {}),
       max_tokens: Math.min(Number(body.max_tokens) || Number(cfg.MAX_TOKENS), Number(cfg.MAX_TOKENS)),
       stream: false,
     };
 
-    // Free models are often overloaded (429): try the next one on the list so the visitor doesn't have to.
-    const candidates = [upstreamBody.model, ...allowed.filter((m) => m !== upstreamBody.model)];
+    // Free models are often overloaded (429) or gone (404): try the default and the listed ones so the visitor doesn't have to.
+    const candidates = [...new Set([upstreamBody.model, cfg.MODEL, ...allowed])];
     let res;
     for (const model of candidates.slice(0, 4)) {
       res = await fetch(`${cfg.UPSTREAM_URL.replace(/\/$/, '')}/chat/completions`, {
@@ -75,7 +78,7 @@ export default {
         },
         body: JSON.stringify({ ...upstreamBody, model }),
       });
-      if (res.status !== 429 && res.status < 500) break;
+      if (res.status !== 429 && res.status !== 404 && res.status < 500) break;
     }
     return new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json', ...cors } });
   },

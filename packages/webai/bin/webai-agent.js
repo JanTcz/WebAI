@@ -319,8 +319,8 @@ async function main(opts, env, readPrompt) {
         costUsd += data.usage?.cost ?? 0;
         break;
       }
-      // A rate limit or a server error: the next free model may well be free.
-      const busy = res.status >= 500 || res.status === 429;
+      // A rate limit, a server error or a model that is gone (404): the next free model may well work.
+      const busy = res.status >= 500 || res.status === 429 || res.status === 404;
       if (!res.ok && !busy) throw new Error(apiError(res.status, data));
       if (candidate === candidates.at(-1)) throw new Error(res.ok ? 'The model returned no response.' : apiError(res.status, data));
     }

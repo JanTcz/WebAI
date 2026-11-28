@@ -229,6 +229,10 @@ test('fallbacks on busy models, errors otherwise', async () => {
   r = await run(std(['--fallbacks', 'm2']), { steps: [{ status: 429, body: { error: { message: 'slow' } } }, reply('from m2')] });
   assert.equal(requests.at(-1).body.model, 'm2');
   assert.equal(r.events.at(-1).ok, true);
+  // a model that no longer exists (404) moves on too
+  r = await run(std(['--fallbacks', 'm2']), { steps: [{ status: 404, body: { error: 'does not exist' } }, reply('from m2')] });
+  assert.equal(requests.at(-1).body.model, 'm2');
+  assert.equal(r.events.at(-1).ok, true);
 });
 
 test('Retry-After: a short wait retries the same model once, a long one moves on', async () => {

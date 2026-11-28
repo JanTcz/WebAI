@@ -13,12 +13,14 @@ editor does.
 What it enforces (`worker.js`):
 
 - only allowed origins may call it (`ALLOWED_ORIGINS`);
-- only models from `ALLOWED_MODELS` (free ones) pass, others are replaced
-  with the default; of the parameters only `messages`, `tools` and a capped
+- only free models pass (IDs ending in `:free`, or `/free` routers such as
+  `openrouter/free`, plus any in `ALLOWED_MODELS`), others are replaced with the
+  default `MODEL` (`openrouter/free`, which picks an available free model); of the parameters only `messages`, `tools` and a capped
   `max_tokens` pass;
 - request size (`MAX_BODY_BYTES`) and requests per IP (the `RATE_LIMITER`
   binding, 20 per minute);
-- an overloaded free model (429) is replaced with the next one on the list.
+- an overloaded (429) or vanished (404) model is replaced with the default and
+  then the models in `ALLOWED_MODELS`.
 
 ## Deployment (Cloudflare Workers, free plan)
 

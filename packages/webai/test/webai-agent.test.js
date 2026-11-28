@@ -22,7 +22,8 @@ test('built-in agent: Kilo by default, free fallbacks only for the default model
   const args = (settings, resume = false) => agent.command({ sessionId: 's1', resume, systemPrompt: 'SYS', settings, prompt: 'p' }).args;
   const def = args({});
   assert.equal(def[def.indexOf('--base-url') + 1], 'https://ai-gateway.kilo.ai/api/v1');
-  assert.ok(def.includes('--fallbacks'));
+  assert.equal(def[def.indexOf('--model') + 1], 'kilo-auto/free');
+  assert.equal(def[def.indexOf('--fallbacks') + 1], 'kilo-auto/free,openrouter/free');
   assert.ok(!def.includes('--resume'));
   const picked = args({ model: 'cohere/north-mini-code:free' }, true);
   assert.equal(picked[picked.indexOf('--model') + 1], 'cohere/north-mini-code:free');
@@ -32,5 +33,6 @@ test('built-in agent: Kilo by default, free fallbacks only for the default model
   assert.equal(custom[custom.indexOf('--base-url') + 1], 'http://localhost:11434/v1');
   const notCustom = args({ provider: 'openrouter', baseUrl: 'http://evil.example' });
   assert.equal(notCustom[notCustom.indexOf('--base-url') + 1], 'https://openrouter.ai/api/v1');
+  assert.equal(notCustom[notCustom.indexOf('--model') + 1], 'openrouter/free');
   assert.deepEqual(agent.parse({ type: 'text', text: 'hi' }), [{ type: 'text', text: 'hi' }]);
 });

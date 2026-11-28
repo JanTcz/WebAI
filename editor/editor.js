@@ -38,13 +38,14 @@ const PROXY_URL = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostnam
   ? 'http://localhost:4510/v1' // the public proxy only serves the published editor
   : globalThis.document?.querySelector('meta[name="webai-proxy"]')?.content || '';
 
-/** Free models in fallback order, best at tool use first (measured October 2026). */
-const FREE_FALLBACKS = [
-  'poolside/laguna-s-2.1:free',
-  'cohere/north-mini-code:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'nvidia/nemotron-3-super-120b-a12b:free',
-];
+/**
+ * Free "router" models: the gateway itself picks a free model that is
+ * available right now, so no particular model ID (they come and go) is
+ * hardcoded. Kilo serves both, OpenRouter only its own.
+ */
+const FREE_ROUTERS = ['kilo-auto/free', 'openrouter/free'];
+/** How many free models from the provider's list back up the routers. */
+const LISTED_FALLBACKS = 3;
 
 /**
  * Providers with an OpenAI-compatible `/chat/completions` that allow calls
@@ -57,8 +58,8 @@ const PROVIDERS = {
         webai: {
           label: 'WebAI server (free, nothing needed)',
           baseUrl: PROXY_URL,
-          model: 'poolside/laguna-s-2.1:free',
-          fallbacks: FREE_FALLBACKS,
+          model: 'kilo-auto/free',
+          fallbacks: ['openrouter/free'],
           keyless: true,
         },
       }
@@ -66,8 +67,8 @@ const PROVIDERS = {
   openrouter: {
     label: 'OpenRouter (:free models at no cost, sign in or paste a key)',
     baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'poolside/laguna-s-2.1:free',
-    fallbacks: FREE_FALLBACKS,
+    model: 'openrouter/free',
+    fallbacks: [],
   },
   custom: {
     label: 'Custom endpoint (e.g. Ollama)',
@@ -81,8 +82,8 @@ const DEFAULT_PROVIDER = PROXY_URL ? 'webai' : 'openrouter';
 
 /**
  * Models that can call tools, for the model select. There is no "strength"
- * in the lists: free models go in the order measured with this editor, then by
- * size in the name; paid ones by price, a rough proxy. Lists without prices
+ * in the lists: free models go routers first (they pick an available one),
+ * then by size in the name; paid ones by price, a rough proxy. Lists without prices
  * or capabilities (e.g. Ollama) are kept whole, by size.
  */
 export function rankModels(models, { freeOnly = false } = {}) {
@@ -91,12 +92,12 @@ export function rankModels(models, { freeOnly = false } = {}) {
     return usable.map((m) => ({ value: m.id, label: m.name ?? m.id })).sort((a, b) => size(b.value) - size(a.value) || a.value.localeCompare(b.value));
   }
   const isFree = (m) => m.id.endsWith(':free') || (Number(m.pricing?.prompt) === 0 && Number(m.pricing?.completion) === 0);
-  const tested = (m) => (FREE_FALLBACKS.includes(m.id) ? FREE_FALLBACKS.indexOf(m.id) : FREE_FALLBACKS.length);
+  const tested = (m) => (FREE_ROUTERS.includes(m.id) ? FREE_ROUTERS.indexOf(m.id) : FREE_ROUTERS.length);
   const perMillion = (price) => `$${+(Number(price) * 1e6).toFixed(2)}`;
   const free = usable.filter(isFree).sort((a, b) => tested(a) - tested(b) || size(b.id) - size(a.id) || a.name.localeCompare(b.name));
   const paid = freeOnly ? [] : usable.filter((m) => !isFree(m)).sort((a, b) => Number(b.pricing.completion) - Number(a.pricing.completion));
   return [
-    ...free.map((m) => ({ value: m.id, label: m.name.replace(/\s*\(free\)$/i, ''), group: 'Free: tested best first, then by size' })),
+    ...free.map((m) => ({ value: m.id, label: m.name.replace(/\s*\(free\)$/i, ''), group: 'Free: automatic pick first, then by size' })),
     ...paid.map((m) => ({ value: m.id, label: `${m.name} · ${perMillion(m.pricing.prompt)}/${perMillion(m.pricing.completion)} per M tokens`, group: 'Paid, from your credits: priciest first' })),
   ];
 }
@@ -520,6 +521,21 @@ class Harness {
     return loadModels(this.baseUrl, { key: this.provider.keyless ? undefined : this.settings.apiKey?.trim(), freeOnly: this.provider.keyless && !!this.provider.fallbacks });
   }
 
+  /**
+   * Models that take over from the default when it is busy or gone: the
+   * provider's routers, then the first free models of its current list
+   * (whatever is offered today, nothing hardcoded).
+   */
+  freeFallbacks() {
+    const p = this.provider;
+    if (!p.fallbacks) return [];
+    const listed = (modelLists.get(this.baseUrl)?.value ?? [])
+      .filter((c) => c.group?.startsWith('Free') && !FREE_ROUTERS.includes(c.value))
+      .slice(0, LISTED_FALLBACKS)
+      .map((c) => c.value);
+    return [...p.fallbacks, ...listed];
+  }
+
   /** A select of the provider's models when it lists them, otherwise a text field for the model ID. */
   modelSpec() {
     const p = this.provider;
@@ -527,7 +543,7 @@ class Harness {
     if (!choices?.length) return { type: 'text', label: 'Model', placeholder: p.model, default: '', hint: `Empty = ${p.model}.` };
     const current = this.settings.model?.trim();
     return [
-      { value: '', label: p.fallbacks ? `Default: ${p.model}, switching to other free models when busy` : `Default: ${p.model}` },
+      { value: '', label: p.fallbacks ? `Default: ${p.model} (picks an available free model)` : `Default: ${p.model}` },
       ...(current && !choices.some((c) => c.value === current) ? [{ value: current, label: current }] : []),
       ...choices,
     ];
@@ -588,7 +604,7 @@ class Harness {
         // Free models are often overloaded or answer with nothing: then the
         // next free model takes over (and stays, so one task isn't split across
         // models). A model the user picked gets one more try instead.
-        const fallbacks = this.settings.model?.trim() ? [model] : (this.provider.fallbacks ?? []).filter((m) => m !== model);
+        const fallbacks = this.settings.model?.trim() ? [model] : this.freeFallbacks().filter((m) => m !== model);
         let msg;
         for (const candidate of [model, ...fallbacks]) {
           if (candidate !== model) {
@@ -614,9 +630,9 @@ class Harness {
             costUsd += data.usage?.cost ?? 0;
             break;
           }
-          // Overloaded upstream (429 mentioning it), server errors and empty answers are worth
-          // another model; other errors (a key, our own rate limit) are not.
-          const busy = res.status >= 500 || (res.status === 429 && /upstream|overload|temporarily/i.test(JSON.stringify(data)));
+          // Overloaded upstream (429 mentioning it), server errors, a model that is gone (404)
+          // and empty answers are worth another model; other errors (a key, our own rate limit) are not.
+          const busy = res.status >= 500 || res.status === 404 || (res.status === 429 && /upstream|overload|temporarily/i.test(JSON.stringify(data)));
           if (!res.ok && !busy) throw new Error(apiError(res.status, data));
           if (candidate === fallbacks.at(-1) || !fallbacks.length) {
             throw new Error(res.ok ? 'The model returned no response.' : apiError(res.status, data));

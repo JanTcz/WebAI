@@ -70,12 +70,12 @@ test('editor: models ranked for the select, tool-capable only, free first', asyn
     m('cheap/x', 'Cheap', '0.0000001', '0.0000002'),
     m('big/y-550b:free', 'Big (free)', '0', '0'),
     m('small/z-8b:free', 'Small (free)', '0', '0'),
-    m('poolside/laguna-s-2.1:free', 'Laguna (free)', '0', '0'),
+    m('kilo-auto/free', 'Kilo Auto (free)', '0', '0'),
     m('notools/n:free', 'No tools', '0', '0', false),
     m('pricey/p', 'Pricey', '0.000005', '0.000025'),
   ]);
-  assert.deepEqual(ranked.map((c) => c.value), ['poolside/laguna-s-2.1:free', 'big/y-550b:free', 'small/z-8b:free', 'pricey/p', 'cheap/x']);
-  assert.equal(ranked[0].label, 'Laguna');
+  assert.deepEqual(ranked.map((c) => c.value), ['kilo-auto/free', 'big/y-550b:free', 'small/z-8b:free', 'pricey/p', 'cheap/x']);
+  assert.equal(ranked[0].label, 'Kilo Auto');
   assert.equal(ranked[3].label, 'Pricey · $5/$25 per M tokens');
 });
 

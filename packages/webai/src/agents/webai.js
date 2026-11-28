@@ -2,8 +2,12 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('../../bin/webai-agent.js', import.meta.url));
 
-/** Free models in fallback order, best at tool use first (measured October 2026). */
-const FREE = ['poolside/laguna-s-2.1:free', 'cohere/north-mini-code:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3-super-120b-a12b:free'];
+/**
+ * Free "router" models: the gateway picks a free model that is available right
+ * now, so no particular model ID (they come and go) is hardcoded. Kilo serves
+ * both, OpenRouter only its own.
+ */
+const FREE = ['kilo-auto/free', 'openrouter/free'];
 
 /**
  * Where the built-in agent sends its requests. Kilo Gateway serves free models
@@ -13,7 +17,7 @@ const FREE = ['poolside/laguna-s-2.1:free', 'cohere/north-mini-code:free', 'nvid
  */
 const PROVIDERS = {
   kilo: { label: 'Kilo Gateway: free models, no key', baseUrl: 'https://ai-gateway.kilo.ai/api/v1', model: FREE[0], fallbacks: FREE },
-  openrouter: { label: 'OpenRouter (OPENROUTER_API_KEY)', baseUrl: 'https://openrouter.ai/api/v1', model: FREE[0], fallbacks: FREE.slice(0, 3) },
+  openrouter: { label: 'OpenRouter (OPENROUTER_API_KEY)', baseUrl: 'https://openrouter.ai/api/v1', model: FREE[1], fallbacks: [FREE[1]] },
   custom: { label: 'Custom OpenAI-compatible endpoint (e.g. Ollama)', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5-coder:7b', fallbacks: [] },
 };
 
@@ -38,7 +42,7 @@ export function webaiAgent(opts = {}) {
 
     settings: {
       provider: Object.entries(PROVIDERS).map(([value, p]) => ({ value, label: p.label })),
-      model: { type: 'text', label: 'Model', placeholder: FREE[0], default: '', hint: 'Empty = the provider\'s default; free models switch to the next one when busy.' },
+      model: { type: 'text', label: 'Model', placeholder: FREE[0], default: '', hint: 'Empty = the provider\'s default: a free model that is available right now.' },
       baseUrl: { type: 'text', label: 'Endpoint URL (custom)', placeholder: PROVIDERS.custom.baseUrl, default: '', hint: 'Only for the custom provider. Ollama: http://localhost:11434/v1' },
     },
 

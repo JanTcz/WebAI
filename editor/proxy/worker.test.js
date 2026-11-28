@@ -29,6 +29,20 @@ test('proxy: foreign origin is rejected, unlisted model is replaced, tries the n
   assert.deepEqual(sent[0].keys, ['max_tokens', 'messages', 'model', 'stream']); // temperature and others are dropped
 });
 
+test('proxy: any :free or /free model passes, a gone model (404) hands over to the default', async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    sent.push(JSON.parse(init.body).model);
+    return new Response('{}', { status: sent.length === 1 ? 404 : 200 });
+  });
+  const res = await worker.fetch(req({ model: 'someone/new-model:free', messages: [] }), {});
+  assert.equal(res.status, 200);
+  assert.deepEqual(sent, ['someone/new-model:free', 'openrouter/free']);
+  sent.length = 1; // the next request is answered at once
+  await worker.fetch(req({ model: 'kilo-auto/free', messages: [] }), {});
+  assert.deepEqual(sent.slice(1), ['kilo-auto/free']);
+});
+
 test('proxy: request too large and too many requests from one IP', async () => {
   const env = { MAX_BODY_BYTES: '50', RATE_PER_MINUTE: '1000' };
   assert.equal((await worker.fetch(req({ messages: [{ content: 'x'.repeat(100) }] }), env)).status, 413);

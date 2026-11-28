@@ -355,8 +355,10 @@ project (list, search, read, edit, write, delete) and openly licensed images fro
 Openverse; no shell, and no access outside the project, to `.env*`,
 `node_modules`, `.git` or `dist`.
 
-- **Kilo Gateway** (default): free models without a key; when one is busy, the
-  next takes over. A rate limit that asks for a short wait (`Retry-After` up to
+- **Kilo Gateway** (default): free models without a key. The default model is
+  `kilo-auto/free`, which lets the gateway pick a free model available right now
+  (no model ID is hardcoded; free models come and go); when it is busy, or a
+  model is gone (404), `openrouter/free` takes over. A rate limit that asks for a short wait (`Retry-After` up to
   5 s) gets it first, on the same model.
 - **OpenRouter**: set `OPENROUTER_API_KEY` (or `WEBAI_API_KEY`) where the dev
   server (or the CLI) runs. Keys never go into the project's files.
@@ -364,7 +366,7 @@ Openverse; no shell, and no access outside the project, to `.env*`,
   for Ollama.
 
 ```js
-webai({ webai: { provider: 'openrouter', model: 'poolside/laguna-s-2.1:free' } })
+webai({ webai: { provider: 'openrouter', model: 'openrouter/free' } })
 ```
 
 The conversation is kept in `.webai/agent/<session>.json`.
