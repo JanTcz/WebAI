@@ -28,7 +28,7 @@ function get(port, url, { method = 'GET', headers = {}, body } = {}) {
 }
 
 /** Raw upgrade handshake: returns what the client receives until the socket closes or `until` matches. */
-function rawUpgrade(port, payloadAfterHead = '', until = /echo:/) {
+function rawUpgrade(port, payloadAfterHead = '', until = /echo:/, origin = 'http://localhost') {
   return new Promise((resolve) => {
     const sock = net.connect(port, '127.0.0.1');
     let data = '';
@@ -38,7 +38,7 @@ function rawUpgrade(port, payloadAfterHead = '', until = /echo:/) {
     });
     sock.on('close', () => resolve(data));
     sock.on('error', () => resolve(data));
-    sock.write(`GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nOrigin: http://front\r\n\r\n${payloadAfterHead}`);
+    sock.write(`GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nOrigin: ${origin}\r\n\r\n${payloadAfterHead}`);
   });
 }
 
@@ -87,6 +87,11 @@ test('proxy: forwards requests, rewrites Location, strips hop-by-hop headers, id
     assert.equal(seen[0].headers['accept-encoding'], 'identity');
     assert.equal(seen[0].headers.origin, `http://127.0.0.1:${upstream.port}`);
     assert.equal(seen[0].headers.host, `127.0.0.1:${upstream.port}`);
+    // a foreign site's Origin is not dressed up as the upstream's own (its CSRF check must still see it)
+    await get(proxy.port, '/rel', { headers: { origin: 'http://evil.example', host: 'front' } });
+    assert.equal(seen.at(-1).headers.origin, 'http://evil.example');
+    await get(proxy.port, '/rel', { headers: { origin: 'not a url', host: 'front' } });
+    assert.equal(seen.at(-1).headers.origin, 'not a url');
 
     assert.equal((await get(proxy.port, '/root')).headers.location, '/');
     assert.equal((await get(proxy.port, '/other')).headers.location, 'https://example.com/');
@@ -154,6 +159,9 @@ test('proxy: WebSocket upgrade is passed through in both directions, including b
 
     const noHead = await rawUpgrade(proxy.port);
     assert.ok(noHead.includes('head=:'));
+    // a WebSocket from a foreign page keeps its Origin (the HMR server's own check can refuse it)
+    const foreign = await rawUpgrade(proxy.port, '', /echo:/, 'http://evil.example');
+    assert.ok(foreign.includes('echo:origin=http://evil.example:'), foreign);
   } finally {
     proxy.close();
     upstream.close();

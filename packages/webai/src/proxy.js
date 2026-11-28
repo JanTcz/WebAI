@@ -29,6 +29,8 @@ export function proxyTo(target) {
         up.pipe(res);
       },
     );
+    // The browser left (a reload during a long stream such as live-reload SSE): drop the upstream request too.
+    res.on('close', () => !res.writableFinished && upstream.destroy());
     upstream.on('error', (err) => {
       if (res.headersSent) return res.destroy();
       res.writeHead(502, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -51,8 +53,10 @@ export function proxyTo(target) {
       up.pipe(socket).pipe(up);
     });
     const close = () => (up.destroy(), socket.destroy());
-    up.on('error', close);
-    socket.on('error', close);
+    for (const end of ['error', 'close']) {
+      up.on(end, close);
+      socket.on(end, close);
+    }
   };
 
   return handler;
@@ -61,8 +65,17 @@ export function proxyTo(target) {
 function forwardHeaders(req, target) {
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k)) headers[k] = v;
+  // Dev servers that check Origin (CSRF, WebSockets) see their own address, but only for this proxy's own
+  // pages: a foreign site's Origin goes through unchanged, so the upstream's own check still refuses it.
+  if (headers.origin && sameHost(headers.origin, req.headers.host)) headers.origin = target.origin;
   headers.host = target.host;
-  // Dev servers that check Origin (CSRF, WebSockets) see their own address.
-  if (headers.origin) headers.origin = target.origin;
   return headers;
+}
+
+function sameHost(origin, host) {
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
 }
