@@ -86,3 +86,17 @@ test('editor: an added image comes with a credit caption when its license needs 
   assert.match(by, /<figcaption class="credit">Photo: <a href="https:\/\/flickr.com\/p\/1">Lake &lt;dawn&gt;<\/a> by Ann, CC BY 2.0<\/figcaption>/);
   assert.doesNotMatch(imageSnippet('a.jpg', { title: 't', license: 'CC0 1.0', attribution: null }), /figcaption/);
 });
+
+test('editor: a custom endpoint is used only for the custom provider and is dropped on a switch', async () => {
+  const { Harness } = await import('./editor.js');
+  const h = new Harness({});
+  h.setSettings({ browser: { provider: 'custom', baseUrl: 'http://localhost:11434/v1/' } });
+  assert.equal(h.baseUrl, 'http://localhost:11434/v1');
+  // a URL left in the settings (or set by a script) never applies to a provider that gets a key
+  h.settings = { provider: 'openrouter', baseUrl: 'https://evil.example/v1', apiKey: 'k' };
+  assert.equal(h.baseUrl, 'https://openrouter.ai/api/v1');
+  h.setSettings({ browser: { provider: 'custom', baseUrl: 'https://evil.example/v1' } });
+  h.setSettings({ browser: { provider: 'openrouter' } });
+  assert.equal(h.settings.baseUrl, undefined);
+  assert.equal(h.baseUrl, 'https://openrouter.ai/api/v1');
+});
