@@ -75,6 +75,11 @@ export function httpTransport(cfg) {
   };
 }
 
+/** A phone or tablet: no hover, so no Shift+click; picking goes through the ◎ button. */
+/** Up to this width the panel is a sheet across the bottom of the screen. */
+const NARROW = 600;
+const TOUCH = globalThis.matchMedia?.('(hover: none)').matches ?? false;
+
 class Overlay {
   constructor(cfg, capture = null) {
     this.cfg = cfg;
@@ -114,12 +119,14 @@ class Overlay {
     root.innerHTML = `<style>${STYLES}</style>
       <div class="hover" hidden><span class="label"></span></div>
       <div class="pick" hidden></div>
-      <button class="fab" hidden title="WebAI – open chat (or Shift+click an element)">✦</button>
+      <div class="banner" hidden><span>${TOUCH ? 'Tap' : 'Click'} an element to select it</span><button type="button">Cancel</button></div>
+      <button class="fab" hidden title="${TOUCH ? 'WebAI – open chat' : 'WebAI – open chat (or Shift+click an element)'}">✦</button>
       <section class="panel" hidden>
         <header>
           <strong>WebAI</strong><span class="agent"></span>
           <span class="spacer"></span>
           <span class="versions" hidden><button class="back" title="Previous version">◀</button><span class="vnum"></span><button class="fwd" title="Next version">▶</button></span>
+          <button class="pickbtn" title="Pick an element on the page" aria-label="Pick an element">◎</button>
           <button class="gear" title="Settings" aria-label="Settings">${GEAR_ICON}</button>
           <button class="reset" title="Start a new conversation">New</button>
           <button class="close" title="Close (Esc)">×</button>
@@ -129,7 +136,7 @@ class Overlay {
         <div class="activity" hidden></div>
         <div class="target" hidden><code></code><button title="Don't send the element">×</button></div>
         <form>
-          <textarea rows="2" placeholder="What should happen to the element? Enter sends, Shift+Enter adds a new line"></textarea>
+          <textarea rows="2" placeholder="${TOUCH ? 'What should change? (◎ picks an element)' : 'What should happen to the element? Enter sends, Shift+Enter adds a new line'}"></textarea>
           <button type="submit" class="send">Send</button>
         </form>
         <footer class="hint"></footer>
@@ -141,7 +148,7 @@ class Overlay {
       hover: $('.hover'), label: $('.hover .label'), pick: $('.pick'), panel: $('.panel'),
       agent: $('.agent'), log: $('.log'), activity: $('.activity'), target: $('.target'), targetCode: $('.target code'),
       form: $('form'), input: $('textarea'), send: $('.send'), fab: $('.fab'), settings: $('.settings'),
-      gear: $('.gear'), hint: $('.hint'),
+      gear: $('.gear'), hint: $('.hint'), banner: $('.banner'), pickbtn: $('.pickbtn'),
       versions: $('.versions'), vnum: $('.vnum'), back: $('.back'), fwd: $('.fwd'),
     };
     this.el.back.onclick = () => this.restoreVersion(this.history.current - 1);
@@ -149,6 +156,8 @@ class Overlay {
     $('.close').onclick = () => this.close();
     $('.reset').onclick = () => this.reset();
     this.el.gear.onclick = () => this.toggleSettings();
+    this.el.pickbtn.onclick = () => this.startPick();
+    this.el.banner.querySelector('button').onclick = () => this.cancelPick();
     this.el.fab.onclick = () => {
       this.open();
       this.el.input.focus();
@@ -185,6 +194,7 @@ class Overlay {
   bindInspector() {
     const ours = (e) => e.composedPath().includes(this.host);
     const armed = (e) => {
+      if (this.picking) return true; // pick mode (touch): the next tap selects, no modifier key
       const triggers = this.triggers;
       return (triggers.includes('shift-click') && e.shiftKey && !e.metaKey && !e.ctrlKey) ||
         (triggers.includes('alt-click') && e.altKey && !e.metaKey && !e.ctrlKey);
@@ -214,9 +224,55 @@ class Overlay {
       this.pick(e.target);
     }, true);
     addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.el.panel.hidden) this.close();
+      if (e.key === 'Escape' && this.picking) this.cancelPick();
+      else if (e.key === 'Escape' && !this.el.panel.hidden) this.close();
       else if (e.key === 'Escape' && this.cfg.chat === false && this.target) this.setTarget(null); // clears the selection
     });
+
+    // Pick mode on a touch screen: the finger aims (and may scroll), a tap selects. The site's own handlers don't
+    // run meanwhile (a menu opening on touchstart), and no click is needed: iOS sends none for most elements.
+    // Registered last, so the listeners above still see these events.
+    const swallow = (e) => this.picking && !ours(e) && e.stopImmediatePropagation();
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'touchmove']) addEventListener(type, swallow, true);
+    let touch = null;
+    addEventListener('touchstart', (e) => {
+      if (!this.picking || ours(e)) return;
+      e.stopImmediatePropagation();
+      touch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      this.showHover(e.target);
+    }, { capture: true, passive: true });
+    addEventListener('touchend', (e) => {
+      if (!this.picking || ours(e) || !touch) return;
+      e.stopImmediatePropagation();
+      const t = e.changedTouches[0];
+      const tap = Math.hypot(t.clientX - touch.x, t.clientY - touch.y) < 10;
+      touch = null;
+      if (!tap) return this.hideHover(); // that was a scroll
+      e.preventDefault(); // no click: the link isn't followed, the button isn't pressed
+      const hit = document.elementFromPoint(t.clientX, t.clientY);
+      this.pick(hit && hit !== this.host ? hit : e.target);
+    }, { capture: true, passive: false });
+  }
+
+  // Pick mode for touch screens (no Shift, no right click): hide the panel, the next tap selects instead of acting.
+  startPick() {
+    this.picking = true;
+    this.el.panel.hidden = true;
+    this.el.fab.hidden = true;
+    this.el.banner.hidden = false;
+    this.drawPick();
+  }
+
+  endPick() {
+    if (!this.picking) return;
+    this.picking = false;
+    this.el.banner.hidden = true;
+    this.el.fab.hidden = !this.cfg.fab; // open() hides it again when the panel comes back
+  }
+
+  cancelPick() {
+    this.endPick();
+    this.open();
   }
 
   showHover(node) {
@@ -238,6 +294,7 @@ class Overlay {
     const el = node instanceof Element ? node : node.parentElement;
     if (!el) return;
     this.hideHover();
+    this.endPick();
     getSelection()?.removeAllRanges(); // Shift+click extends the text selection
     this.setTarget(describe(el, this.cfg.srcAttr), el);
     if (this.cfg.chat === false) return; // select only: the highlight stays, MCP tools can read it
@@ -320,7 +377,7 @@ class Overlay {
   initGeometry(root) {
     const header = root.querySelector('header');
     header.addEventListener('pointerdown', (e) => {
-      if (e.button === 0 && !e.target.closest('button')) this.gesture(e, null);
+      if (e.button === 0 && !e.target.closest('button') && innerWidth > NARROW) this.gesture(e, null);
     });
     header.addEventListener('dblclick', (e) => {
       if (e.target.closest('button')) return;
@@ -385,7 +442,8 @@ class Overlay {
   /** The remembered (or given) position and size, kept inside the window; none = docked to its side. */
   applyGeometry(g = readJson(localStorage.getItem(STORE_GEOMETRY))) { // a corrupt value must not stop the overlay
     const style = this.el.panel.style;
-    if (!g) {
+    // A phone: the panel is a sheet at the bottom (CSS), a size saved on a desktop doesn't apply.
+    if (!g || innerWidth <= NARROW) {
       for (const k of ['left', 'top', 'width', 'height', 'right', 'bottom']) style[k] = '';
       return;
     }
@@ -509,7 +567,9 @@ class Overlay {
 
   updateHint() {
     const labels = TRIGGERS.filter(([v]) => this.triggers.includes(v)).map(([, l]) => l.split(' (')[0]);
-    this.el.hint.textContent = labels.length ? `${labels.join(' / ')} selects an element on the page` : 'Element picking is off (⚙)';
+    // A touch screen has no Shift or right click: there ◎ is the way.
+    this.el.hint.textContent = TOUCH ? '◎ picks an element on the page'
+      : labels.length ? `${labels.join(' / ')} (or ◎) selects an element on the page` : 'Element picking is off (⚙); ◎ still picks one';
   }
 
   connect() {
@@ -1089,6 +1149,27 @@ const STYLES = `
 }
 .fab:hover { background: #8d71ff; opacity: 1; }
 .fab.left { right: auto; left: 16px; }
+.banner {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2147483647;
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: #e7e7ee; background: #17171f; border: 1px solid #7c5cff; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+}
+.banner button { padding: 4px 10px; }
+.pickbtn { font-size: 15px; }
+@media (max-width: 600px) {
+  .panel, .panel.left {
+    left: 0; right: 0; bottom: 0; width: 100%; height: min(65vh, 560px);
+    border-radius: 12px 12px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom);
+  }
+  .panel header { cursor: default; }
+  .grip { display: none; }
+  .panel header button { min-width: 32px; min-height: 32px; }
+  .banner { bottom: calc(16px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); }
+}
+@media (hover: none) {
+  .panel textarea { font-size: 16px; } /* iOS zooms into smaller inputs */
+}
 .activity { margin: 0 10px; color: #8f8fa8; font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .activity.lost { color: #ff7a7a; }
 .fab.busy { animation: pulse 1s infinite; }

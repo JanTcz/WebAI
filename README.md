@@ -418,7 +418,9 @@ The conversation is kept in `.webai/agent/<session>.json`.
   mid-conversation works, but the next message costs more, once:
   the new model writes the whole context into its cache again (measured: a
   follow-up on Haiku ~$0.001, the first one after switching to Sonnet ~$0.31).
-- **Element picking:** Shift+click, Alt+click, right click. **Panel:** left/right.
+- **Element picking:** Shift+click, Alt+click, right click, or ◎ in the panel's
+  header (on phones and tablets the way to pick: the next tap selects instead of
+  following the link). **Panel:** left/right.
   Drag the panel by its header, resize it from any corner; a double click on
   the header docks it back.
 
