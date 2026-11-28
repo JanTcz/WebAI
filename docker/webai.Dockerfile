@@ -10,7 +10,7 @@ FROM node:26-bookworm-slim
 
 LABEL org.opencontainers.image.source="https://github.com/JanTcz/WebAI" \
       org.opencontainers.image.description="WebAI: click an element on your site, tell an AI agent what to change. CLI with a built-in agent (free models)." \
-      org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
+      org.opencontainers.image.licenses="MIT"
 
 # git keeps the version history (.webai/history.git); the mounted folder belongs to another user.
 RUN apt-get update \

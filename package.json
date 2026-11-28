@@ -1,7 +1,7 @@
 {
   "name": "webai",
   "private": true,
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "type": "module",
   "description": "Click an element on your site, tell an AI agent what to change: it edits the source. Any dev server, plus a web editor that needs no install.",
   "scripts": {

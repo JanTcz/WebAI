@@ -505,9 +505,11 @@ Custom adapter: `agents: [myAdapter]` in the options, interface in `src/index.d.
 
 ## License
 
-Free for noncommercial use under [PolyForm Noncommercial 1.0.0](LICENSE).
-Commercial use (company websites, client work) costs EUR 5 per website, once;
-terms in [COMMERCIAL.md](COMMERCIAL.md), pay at
-[buymeacoffee.com/jant.cz](https://buymeacoffee.com/jant.cz). An earlier
-prototype published on GitLab before October 15, 2026 was released under MIT
-and stays under it.
+[MIT](LICENSE): free for any use, personal and commercial, including client
+work and company websites.
+
+## Support
+
+If webai saves you time, I'll be glad for a coffee at
+[buymeacoffee.com/jant.cz](https://buymeacoffee.com/jant.cz). It's voluntary
+and keeps the project going.
