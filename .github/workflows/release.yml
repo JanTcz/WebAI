@@ -49,8 +49,10 @@ jobs:
             npm publish --provenance --access public
           fi
 
+  # Only from a tag (a manual run has no version to tag the image with), and only once npm has the release.
   docker:
-    needs: test
+    needs: [test, npm]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -70,7 +72,7 @@ jobs:
           images: ghcr.io/jantcz/webai
           tags: |
             type=semver,pattern={{version}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest
       - uses: docker/build-push-action@v6
         with:
           context: .

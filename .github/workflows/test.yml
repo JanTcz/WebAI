@@ -13,14 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [24, 26]
+        node: [22, 24, 26]   # 22: the oldest in engines
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --prefix examples/astro
-      # The core with 100 % coverage, the editor, the Astro example's build.
+      # The core with 100% coverage, the editor, the Astro example's build.
       - run: npm test
 
   # The Vite plugin adds nothing to a production build.

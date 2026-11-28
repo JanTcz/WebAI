@@ -486,8 +486,9 @@ the agent did meanwhile via SSE.
 (Bash, MCP tools) asks in the panel with Allow / Deny, and the turn waits for the
 answer; `claude.allowedTools` lists what is allowed without asking. With
 `claude.interactive: false` (the bridge default) such calls are denied and Bash
-isn't offered unless allowed in `allowedTools`. Codex runs with `--sandbox workspace-write`, Gemini with
-`--approval-mode auto_edit`.
+isn't offered unless allowed in `allowedTools`. Codex runs with `--sandbox workspace-write`
+and doesn't ask before commands (they run inside its sandbox, which can read files
+outside the project); Gemini runs with `--approval-mode auto_edit`.
 
 **Security.** The `/__webai/*` endpoints run an agent with write access (and
 "Other" runs any command). Therefore they:
@@ -503,6 +504,11 @@ isn't offered unless allowed in `allowedTools`. Codex runs with `--sandbox works
 
 The token reaches the page in `/__webai/boot.js`, which is served only under
 the same rules.
+
+**Allow / Deny is for you, not a defence against the page.** A script on the dev
+page can read the overlay's token, so a compromised dependency of your site could
+send a request and answer the agent's question itself. If that matters, set
+`claude: { interactive: false }` and list the allowed commands in `allowedTools`.
 
 **Prompt injection.** The selected element's text and HTML go to an agent that
 can write files. On sites that show content from others (comments, a CMS,
@@ -525,7 +531,7 @@ leak into the new conversation.
 runtime; restart the dev server (in Docker, just the bridge). The client
 (`src/client/`) reloads by itself.
 
-Requires Node 20+.
+Requires Node 22+.
 
 ## Adapter status
 
