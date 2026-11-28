@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Click an element on your site, tell an AI agent what to change: it edits the source. Any dev server, plus a web editor that needs no install.",
+  "description": "Click an element on your site and an AI agent edits the source: chat on the page, or your own agent harness through MCP. Any dev server, plus a web editor that needs no install.",
   "scripts": {
     "dev": "npm --prefix examples/astro run dev",
     "editor": "node editor/serve.mjs",

@@ -12,11 +12,20 @@
 
 ### ▶ [Open the WebAI Editor](https://jantcz.github.io/WebAI/editor/) — edit any website in your browser, no install, no account
 
-**Edit your website by talking to it.** Shift+click any element (or the
-floating ✦ button), describe the change, and an AI agent edits the source code.
-All messages go to **one conversation**, so the agent keeps its context.
+**Point at your website, and an AI agent edits its source.** Shift+click any
+element (or the floating ✦ button) and work with the agent in one of two modes:
 
-Three ways to use it:
+- **Chat on the page:** describe the change in the panel next to your site and
+  the agent edits the source. All messages go to **one conversation**, so the
+  agent keeps its context.
+- **Your own agent harness, no chat on the page:** keep working in Claude Code,
+  Codex, Cursor or any other MCP client. Shift+click only picks the element, and
+  [`webai mcp`](#mcp-server-the-browser-for-your-own-agent-harness) shows your
+  agent what you picked (with its `file:line:column`), the page's console and
+  failed requests, and the live DOM. You say "make this bigger" in your
+  terminal, and the agent knows what "this" means.
+
+Three ways to run it:
 
 - **[WebAI Editor](https://jantcz.github.io/WebAI/editor/)**, in the browser:
   drop a website's folder or ZIP, click and talk, download the result. Nothing
@@ -37,6 +46,8 @@ Gemini CLI, OpenCode, Pi, any command of your own, or the built-in agent
   with your skills and subscription, not a hosted model you pay for again.
 - **One continuous conversation:** "a bit smaller still" refers to the last
   change, across page reloads and dev server restarts.
+- **Or no chat at all:** through MCP, the agent you already work with sees the
+  browser: the picked element, console errors, the live DOM.
 - **Nothing in production:** dev-only; the build has no script, no
   attributes, no trace of it (the Astro example's tests check that).
 - **Exact source location** where the framework allows it: Astro templates
@@ -50,6 +61,7 @@ packages/webai/      @jantcz/webai: the core and every way to run it (no build s
   src/               core: createWebai(), the overlay's API, sessions, version history
   src/agents/        adapters: claude, codex, gemini, opencode, pi, webai (built-in), custom ("Other")
   src/client/        the in-browser overlay (shadow DOM, no dependencies)
+  src/mcp/           `webai mcp`: the browser (pick, console, DOM) for your own agent harness
   src/astro/ vite.js next/   framework plugins
   src/cli.js proxy.js static.js   the `webai` command
   bin/               webai (CLI), webai-agent (built-in agent)
@@ -167,6 +179,21 @@ app.use(webai.injector);     // adds the overlay to HTML pages
 console.log(await webai.ready());
 ```
 
+### From your own agent harness (MCP)
+
+Run webai in any of the ways above, then add the MCP server to the harness you
+already use, in the project's `.mcp.json`:
+
+```json
+{ "mcpServers": { "webai": { "command": "npx", "args": ["@jantcz/webai", "mcp"] } } }
+```
+
+(Claude Code: `claude mcp add webai -- npx @jantcz/webai mcp`.) Open the page,
+Shift+click an element and ask your agent about it ("why is this not centered?",
+"make this the same color as the header"). With `--no-chat` (CLI) or `chat: false`
+(plugin options) a pick only selects the element and the chat panel stays closed. Details are in
+[MCP server](#mcp-server-the-browser-for-your-own-agent-harness).
+
 ### Releasing
 
 Bump `version` in `packages/webai/package.json`, commit, then push a tag `v<version>`.
@@ -261,7 +288,7 @@ Notes:
   Requests are seen only when made with `fetch` (not XHR), and failed resources (`<img>`, `<script>`) by their load error.
 - Everything from the page is data from a site under development, and tool results say so. The tools can't run code or click.
 - In Docker the bridge holds the browser state: `webai mcp --bridge http://127.0.0.1:4400`.
-- `webai({ chat: false })` makes Shift+click only select the element (highlight stays, Esc clears it) instead of opening the chat: the
+- `webai({ chat: false })` (CLI: `--no-chat`) makes Shift+click only select the element (highlight stays, Esc clears it) instead of opening the chat: the
   usual setting when you work through MCP. The panel stays behind the ✦ button.
 - `webai({ mcp: false })` switches it off: no file, and the endpoint refuses calls. The endpoint accepts only this machine, only
   with the token, and never a request that carries `Origin` (a web page).

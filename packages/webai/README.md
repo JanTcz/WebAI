@@ -19,6 +19,18 @@ import { withWebai } from '@jantcz/webai/next';    // next.config: export defaul
 import { createWebai } from '@jantcz/webai';       // any Node server: app.use(createWebai().middleware)
 ```
 
+Prefer your own agent harness to a chat on the page? `npx @jantcz/webai mcp`
+is an MCP server for Claude Code, Codex, Cursor and others. It gives the agent
+the element you Shift+clicked (with its source `file:line:column`), the page's
+console and failed requests, and the live DOM. Put it in `.mcp.json`:
+
+```json
+{ "mcpServers": { "webai": { "command": "npx", "args": ["@jantcz/webai", "mcp"] } } }
+```
+
+and run with `--no-chat` (or `chat: false` in the plugin options) so a pick
+only selects the element.
+
 No install at all: the [WebAI Editor](https://jantcz.github.io/WebAI/editor/)
 edits any website in the browser.
 
