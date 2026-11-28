@@ -31,6 +31,14 @@ const PROVIDERS = {
  * @param {string} [opts.model]
  * @param {string} [opts.baseUrl] for `custom`
  */
+const isLocal = (url) => {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
 export function webaiAgent(opts = {}) {
   const provider = (settings) => PROVIDERS[settings.provider || opts.provider || 'kilo'] ?? PROVIDERS.kilo;
   return {
@@ -51,6 +59,9 @@ export function webaiAgent(opts = {}) {
       const model = settings.model?.trim() || opts.model || p.model;
       const baseUrl = (p === PROVIDERS.custom && (settings.baseUrl?.trim() || opts.baseUrl)) || p.baseUrl;
       const args = [SCRIPT, '--session', sessionId, '--base-url', baseUrl, '--model', model, '--system', systemPrompt];
+      // An endpoint typed in the panel could come from a script on the page: it gets no key unless it is
+      // this machine. A remote custom endpoint with a key belongs in the config (webai: { baseUrl }).
+      if (p === PROVIDERS.custom && settings.baseUrl?.trim() && !isLocal(baseUrl)) args.push('--no-key');
       // A model the user picked stays; the default may hand over to the next free one.
       if (!settings.model?.trim() && !opts.model) args.push('--fallbacks', p.fallbacks.join(','));
       if (resume) args.push('--resume');

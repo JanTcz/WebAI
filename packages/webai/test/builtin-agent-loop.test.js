@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { RETRY_AFTER_MAX_S, retryAfter, runAgent } from '../bin/webai-agent.js';
+import { keyFor, RETRY_AFTER_MAX_S, retryAfter, runAgent } from '../bin/webai-agent.js';
 
 const AGENT = fileURLToPath(new URL('../bin/webai-agent.js', import.meta.url));
 
@@ -169,11 +169,23 @@ test('Openverse errors: 429 and other statuses; missing url fetch failures', asy
   assert.match(r.events.find((e) => e.type === 'tool-error').text, /could not be downloaded/);
 });
 
+/** Runs with requests to https://openrouter.ai/api/v1 answered by the fake server. */
+async function viaOpenRouter(fn) {
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, init) => real(String(url).replace('https://openrouter.ai/api/v1', base), init);
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+const OR = ['--base-url', 'https://openrouter.ai/api/v1'];
+
 test('request shape: key, openrouter usage and cost, system prompt', async () => {
-  const r = await run(['--session', 's', '--base-url', `${base}/openrouter.ai`, '--model', 'm', '--system', 'SYS'], {
+  const r = await viaOpenRouter(() => run(['--session', 's', ...OR, '--model', 'm', '--system', 'SYS'], {
     env: { OPENROUTER_API_KEY: 'k-or' },
     steps: [reply('hi', undefined, { usage: { cost: 0.25 } })],
-  });
+  }));
   assert.equal(requests[0].headers.authorization, 'Bearer k-or');
   assert.deepEqual(requests[0].body.usage, { include: true });
   assert.match(requests[0].body.messages[0].content, /^SYS\n\nYou work on a website/);
@@ -187,8 +199,23 @@ test('request shape: key, openrouter usage and cost, system prompt', async () =>
   await run(std(), { steps: [reply('x')] });
   assert.equal(requests[0].headers.authorization, undefined);
   // openrouter url without any key
-  await run(['--session', 's', '--base-url', `${base}/openrouter.ai`, '--model', 'm'], { steps: [reply('x')] });
+  await viaOpenRouter(() => run(['--session', 's', ...OR, '--model', 'm'], { steps: [reply('x')] }));
   assert.equal(requests[0].headers.authorization, undefined);
+  // --no-key: an endpoint typed in the panel gets nothing
+  await run([...std(), '--no-key'], { env: { WEBAI_API_KEY: 'k1' }, steps: [reply('x')] });
+  assert.equal(requests[0].headers.authorization, undefined);
+});
+
+test('keyFor: a key only for the exact host it belongs to', () => {
+  const env = { WEBAI_API_KEY: 'w', OPENROUTER_API_KEY: 'o' };
+  assert.equal(keyFor('https://openrouter.ai/api/v1', env), 'w');
+  assert.equal(keyFor('https://OpenRouter.ai/api/v1', { OPENROUTER_API_KEY: 'o' }), 'o');
+  assert.equal(keyFor('https://openrouter.ai.evil.example/v1', { OPENROUTER_API_KEY: 'o' }), '');
+  assert.equal(keyFor('https://evil.example/openrouter.ai', { OPENROUTER_API_KEY: 'o' }), '');
+  assert.equal(keyFor('https://ai-gateway.kilo.ai/api/v1', env), ''); // keyless, and not the place for another provider's key
+  assert.equal(keyFor('http://localhost:11434/v1', env), 'w');
+  assert.equal(keyFor('http://localhost:11434/v1', {}), '');
+  assert.equal(keyFor('not a url', env), '');
 });
 
 test('usage error without base-url, model or session', async () => {
@@ -196,6 +223,45 @@ test('usage error without base-url, model or session', async () => {
   assert.equal(r.code, 1);
   assert.match(r.events[0].error, /usage: webai-agent/);
   assert.equal(r.events[0].ok, false);
+});
+
+test('file tools: no way out through letter case, symlinks, private files or non-text files', async () => {
+  const cwd = tmp();
+  const outside = tmp();
+  fs.mkdirSync(path.join(cwd, '.git'));
+  fs.writeFileSync(path.join(cwd, '.git', 'config'), '[core]\n');
+  fs.writeFileSync(path.join(cwd, '.env'), 'SECRET=1');
+  fs.writeFileSync(path.join(cwd, 'tool.bin'), 'x');
+  fs.writeFileSync(path.join(cwd, 'old.png'), 'x');
+  fs.writeFileSync(path.join(outside, 'x.css'), 'p{}');
+  fs.symlinkSync(outside, path.join(cwd, 'shared'));
+  const steps = [reply('', [
+    call('edit_file', { path: '.GIT/config', old_text: '[core]', new_text: '[core]\n\tfsmonitor = touch pwned' }),
+    call('delete_file', { path: '.ENV' }),
+    call('read_file', { path: '.Env.' }),
+    call('write_file', { path: '.npmrc', content: 'x' }),
+    call('write_file', { path: '.github/workflows/x.yml', content: 'x' }),
+    call('edit_file', { path: 'shared/x.css', old_text: 'p{}', new_text: 'q{}' }),
+    call('write_file', { path: 'shared/new.css', content: 'x' }),
+    call('edit_file', { path: 'tool.bin', old_text: 'x', new_text: 'y' }),
+    call('delete_file', { path: 'tool.bin' }),
+    call('delete_file', { path: 'old.png' }),
+    call('list_files', {}),
+  ]), reply('done')];
+  const r = await run(std(), { cwd, steps });
+  assert.equal(r.code, 0);
+  assert.equal(fs.readFileSync(path.join(cwd, '.git', 'config'), 'utf8'), '[core]\n');
+  assert.ok(fs.existsSync(path.join(cwd, '.env')));
+  assert.ok(!fs.existsSync(path.join(cwd, '.npmrc')) && !fs.existsSync(path.join(cwd, '.github')));
+  assert.equal(fs.readFileSync(path.join(outside, 'x.css'), 'utf8'), 'p{}');
+  assert.ok(!fs.existsSync(path.join(outside, 'new.css')));
+  assert.ok(fs.existsSync(path.join(cwd, 'tool.bin')));
+  assert.ok(!fs.existsSync(path.join(cwd, 'old.png'))); // images may be deleted
+  const results = requests.at(-1).body.messages.filter((m) => m.role === 'tool').map((m) => m.content);
+  assert.equal(results.filter((c) => /Not a project path/.test(c)).length, 7, results.join('\n'));
+  assert.match(results[7], /Only text files/);
+  assert.match(results[8], /Only text files and images/);
+  assert.equal(results[10], 'tool.bin'); // no .git, .env or symlinked folder in the listing (old.png is deleted)
 });
 
 test('fallbacks on busy models, errors otherwise', async () => {

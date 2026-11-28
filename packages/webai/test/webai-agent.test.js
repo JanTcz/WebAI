@@ -31,6 +31,11 @@ test('built-in agent: Kilo by default, free fallbacks only for the default model
   assert.ok(picked.includes('--resume'));
   const custom = args({ provider: 'custom', baseUrl: 'http://localhost:11434/v1', model: 'qwen' });
   assert.equal(custom[custom.indexOf('--base-url') + 1], 'http://localhost:11434/v1');
+  assert.ok(!custom.includes('--no-key')); // this machine
+  const remote = args({ provider: 'custom', baseUrl: 'https://llm.example/v1' });
+  assert.ok(remote.includes('--no-key')); // typed in the panel: no key
+  assert.ok(!webaiAgent({ provider: 'custom', baseUrl: 'https://llm.example/v1' }).command({ sessionId: 's', systemPrompt: 'S', settings: {}, prompt: 'p' }).args.includes('--no-key')); // from the config
+  assert.ok(args({ provider: 'custom', baseUrl: 'not a url' }).includes('--no-key'));
   const notCustom = args({ provider: 'openrouter', baseUrl: 'http://evil.example' });
   assert.equal(notCustom[notCustom.indexOf('--base-url') + 1], 'https://openrouter.ai/api/v1');
   assert.equal(notCustom[notCustom.indexOf('--model') + 1], 'openrouter/free');

@@ -29,5 +29,6 @@ test('matchEdit: single line, tabs, and unequal shifts', () => {
 test('inside: rejects non-strings, blanks, the root itself and .env files', () => {
   for (const bad of [null, undefined, 5, '', '   ', '.', 'a/.env', 'a/.env.production', 'x/.git/y']) assert.equal(inside(bad), null, String(bad));
   assert.equal(inside('  src/a.css ').rel, 'src/a.css');
-  assert.equal(inside('.envrc').rel, '.envrc');
+  for (const bad of ['.envrc', '.npmrc', '.yarnrc.yml', '.GIT/config', 'NODE_MODULES/x.js', '.Env', '.env.', 'a\\..\\.env', '.husky/pre-commit']) assert.equal(inside(bad), null, bad);
+  assert.equal(inside('.prettierrc').rel, '.prettierrc');
 });

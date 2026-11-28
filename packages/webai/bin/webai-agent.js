@@ -6,8 +6,10 @@
 // overlay's session expects: status, text, tool, tool-error, done).
 //
 // usage: webai-agent --session <id> [--resume] --base-url <url> --model <id>
-//                    [--fallbacks a,b,c] [--system <text>]
-// The key comes from WEBAI_API_KEY (or OPENROUTER_API_KEY for openrouter.ai).
+//                    [--fallbacks a,b,c] [--system <text>] [--no-key]
+// The key goes only where it belongs (see keyFor): OPENROUTER_API_KEY only to
+// openrouter.ai, WEBAI_API_KEY to OpenRouter or a custom endpoint, never to the
+// keyless Kilo Gateway; --no-key (an endpoint typed in the panel) sends none.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +18,12 @@ import { parseArgs } from 'node:util';
 const MAX_STEPS = 25;
 const MAX_READ_BYTES = 200_000;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.astro', '.webai', '.agents', '.codex', '.gemini', '.claude', '.vercel', '.netlify']);
+// Lowercase: names are compared case-insensitively (macOS and Windows file systems ignore case,
+// so `.GIT` is `.git` there). Besides build output, folders whose files run code (git hooks, CI, editor tasks).
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.astro', '.webai', '.agents', '.codex', '.gemini', '.claude', '.vercel', '.netlify', '.github', '.husky', '.vscode', '.idea']);
+/** Files with secrets or settings that run code: `.env*`, `.envrc`, `.npmrc`, `.yarnrc*`. */
+const PRIVATE_FILE = /^\.(env(\..*)?|envrc|npmrc|yarnrc.*)$/;
+const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|ico)$/i;
 const TEXT_EXT = /\.(astro|html?|css|scss|sass|less|m?[jt]sx?|json|ya?ml|toml|md|mdx|svg|txt|xml|webmanifest|vue|svelte)$/i;
 
 function parseOpts(argv) {
@@ -30,6 +37,7 @@ function parseOpts(argv) {
       model: { type: 'string' },
       fallbacks: { type: 'string', default: '' },
       system: { type: 'string', default: '' },
+      'no-key': { type: 'boolean', default: false },
     },
   }).values;
 }
@@ -79,20 +87,37 @@ function tool(name, description, properties, required = []) {
 
 // ---------------------------------------------------------------- files
 
-/** A path inside the project, or null (outside, hidden folders like .git, node_modules). */
+/** A name as the file system sees it: case-insensitive, Windows drops trailing dots and spaces. */
+const canonical = (name) => name.toLowerCase().replace(/[. ]+$/, '');
+const skipped = (name) => SKIP_DIRS.has(canonical(name));
+
+/**
+ * A path inside the project, or null: outside it (also through a symlink),
+ * in a skipped folder (.git, node_modules, …) or a private file (.env, …).
+ */
 export function inside(p) {
   if (typeof p !== 'string' || !p.trim()) return null;
-  const abs = path.resolve(root, p.trim().replace(/^\/+/, ''));
+  const abs = path.resolve(root, p.trim().replace(/^[/\\]+/, ''));
   const rel = path.relative(root, abs);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  const parts = rel.split(path.sep);
-  if (parts.some((x) => SKIP_DIRS.has(x)) || parts.at(-1) === '.env' || parts.at(-1).startsWith('.env.')) return null;
+  const parts = rel.split(/[/\\]/);
+  if (parts.some(skipped) || PRIVATE_FILE.test(canonical(parts.at(-1)))) return null;
+  if (!insideReal(abs)) return null;
   return { abs, rel: parts.join('/') };
+}
+
+/** The deepest part of `abs` that exists, resolved through symlinks, is still in the project. */
+function insideReal(abs) {
+  let existing = abs;
+  while (!fs.existsSync(existing)) existing = path.dirname(existing);
+  const real = fs.realpathSync(existing);
+  const realRoot = fs.realpathSync(root);
+  return real === realRoot || real.startsWith(realRoot + path.sep);
 }
 
 function walk(dir, files = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue;
+    if (skipped(entry.name) || PRIVATE_FILE.test(canonical(entry.name)) || entry.isSymbolicLink()) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full, files);
     else if (entry.isFile()) files.push(path.relative(root, full).split(path.sep).join('/'));
@@ -206,6 +231,7 @@ async function execute(call) {
       }
       case 'edit_file': {
         if (!fs.existsSync(file.abs)) return fail(`No such file: ${file.rel}`);
+        if (!TEXT_EXT.test(file.rel)) return fail('Only text files (source, styles, content, config).');
         const text = fs.readFileSync(file.abs, 'utf8');
         if (!args.old_text) return fail('old_text is empty.');
         const edit = matchEdit(text, args.old_text, args.new_text ?? '');
@@ -222,6 +248,7 @@ async function execute(call) {
       }
       case 'delete_file': {
         if (!fs.existsSync(file.abs)) return fail(`No such file: ${file.rel}`);
+        if (!TEXT_EXT.test(file.rel) && !IMAGE_EXT.test(file.rel)) return fail('Only text files and images.');
         fs.rmSync(file.abs);
         return 'OK';
       }
@@ -259,6 +286,22 @@ async function execute(call) {
 
 // ---------------------------------------------------------------- the loop
 
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
+/** The key for an endpoint, by its exact host (not a substring: `openrouter.ai.evil.example` gets nothing). */
+export function keyFor(baseUrl, env) {
+  const host = hostOf(baseUrl);
+  if (host === 'openrouter.ai') return env.WEBAI_API_KEY || env.OPENROUTER_API_KEY || '';
+  if (host === 'ai-gateway.kilo.ai' || !host) return '';
+  return env.WEBAI_API_KEY || '';
+}
+
 function apiError(status, data) {
   const detail = data?.error?.message ?? data?.message ?? '';
   if (status === 401) return `The provider rejected the key (401). Set WEBAI_API_KEY (or OPENROUTER_API_KEY) where the dev server runs. ${detail}`.trim();
@@ -275,7 +318,8 @@ function repaired(messages) {
 async function main(opts, env, readPrompt) {
   const baseUrl = (opts['base-url'] ?? '').replace(/\/$/, '');
   if (!baseUrl || !opts.model || !opts.session) throw new Error('usage: webai-agent --session <id> --base-url <url> --model <id> < prompt');
-  const key = env.WEBAI_API_KEY || (baseUrl.includes('openrouter.ai') ? env.OPENROUTER_API_KEY : '') || '';
+  const key = opts['no-key'] ? '' : keyFor(baseUrl, env);
+  const openrouter = hostOf(baseUrl) === 'openrouter.ai';
   const store = path.join(root, '.webai', 'agent', `${opts.session.replace(/[^\w-]/g, '')}.json`);
   const messages = opts.resume && fs.existsSync(store) ? repaired(JSON.parse(fs.readFileSync(store, 'utf8'))) : [];
   const save = () => {
@@ -303,7 +347,7 @@ async function main(opts, env, readPrompt) {
           messages: [{ role: 'system', content: system }, ...messages],
           tools: TOOLS,
           tool_choice: 'auto',
-          ...(baseUrl.includes('openrouter.ai') ? { usage: { include: true } } : {}),
+          ...(openrouter ? { usage: { include: true } } : {}),
         }),
       });
       let res = await request();
