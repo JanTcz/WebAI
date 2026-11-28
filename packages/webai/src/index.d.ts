@@ -174,6 +174,11 @@ export interface WebAiOptions {
    * With `true` the command for "Other" can't be changed in the panel.
    */
   allowRemote?: boolean;
+  /**
+   * With `allowRemote`: host names (besides localhost and IP addresses) the page
+   * may be opened under, e.g. `['myapp.test']`. Others are refused, against DNS rebinding.
+   */
+  allowedHosts?: string[];
   /** Additional adapters besides the built-in ones (claude, codex, gemini, opencode, pi, webai, custom). */
   agents?: AgentAdapter[];
   claude?: ClaudeOptions;
@@ -213,8 +218,11 @@ export interface CreateWebaiOptions extends WebAiOptions {
   logger?: Logger;
   /** Reload the page after the agent's changes, for servers without hot reload. Default `false`. */
   reload?: boolean;
-  /** Requests come through a reverse proxy on this machine (X-Forwarded-For/-Host). Default `false`. */
-  trustProxy?: boolean;
+  /**
+   * The page is on another port of this machine and calls this server directly
+   * (CORS for loopback pages only). Used by the Next.js plugin. Default `false`.
+   */
+  crossOrigin?: boolean;
 }
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;

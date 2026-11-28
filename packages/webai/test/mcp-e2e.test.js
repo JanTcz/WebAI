@@ -194,3 +194,20 @@ test('e2e: a bridge keeps the page API but not the tools (its own token is for t
   core.dispose();
   assert.ok(!fs.existsSync(path.join(root, '.webai', MCP_ENDPOINT_FILE)));
 });
+
+test('e2e: with the Next.js sidecar (crossOrigin) the tools go to the sidecar, not to the page\'s port', async () => {
+  const b = await boot({ crossOrigin: true });
+  try {
+    b.core.client.base = `http://127.0.0.1:${b.port}/__webai`;
+    // the page is on Next's port (3000) and calls the sidecar directly
+    const r = await b.request('POST', '/__webai/page/hello', {
+      headers: { host: `127.0.0.1:${b.port}`, origin: 'http://localhost:3000', 'x-webai-token': b.core.token, 'content-type': 'application/json' },
+      body: JSON.stringify({ tab: 't', origin: 'http://localhost:3000' }),
+    });
+    assert.equal(r.status, 200);
+    const endpoint = JSON.parse(fs.readFileSync(path.join(b.root, '.webai', MCP_ENDPOINT_FILE), 'utf8'));
+    assert.equal(endpoint.url, `http://127.0.0.1:${b.port}`);
+  } finally {
+    b.close();
+  }
+});

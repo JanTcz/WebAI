@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { callTool } from './mcp/tools.js';
 import { PageHub } from './pages.js';
@@ -19,19 +20,20 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
  * - Host against DNS rebinding (a foreign domain pointed at 127.0.0.1),
  * - client address: this machine only, even when `astro dev --host` exposes the site to the network.
  *
- * `allowRemote` disables the last two checks. A dev server in a container
- * needs that, since the browser comes in over the Docker network.
- * `trustProxy`: requests come through a reverse proxy on this machine (Next.js
- * rewrites), so the browser's address and host are in X-Forwarded-For/-Host.
+ * `allowRemote` lets other machines in (a dev server in a container: the
+ * browser comes in over the Docker network); Host must still be a name of this
+ * machine, an IP address or one of `allowedHosts`, since rebinding needs a DNS name.
+ * `crossOrigin`: the page is on another port of this machine (Next.js, whose
+ * proxy can't pass on the browser's address): CORS for loopback pages only.
  */
-export function createMiddleware(session, token, { allowRemote = false, trustProxy = false, mcpToken = null } = {}) {
+export function createMiddleware(session, token, { allowRemote = false, crossOrigin = false, allowedHosts = [], mcpToken = null } = {}) {
   const api = createApi(session);
   return (req, res, next) => {
     const route = routeOf(req);
     if (route == null) return next();
     // MCP tools: a local process (not a page) with its own token.
     if (route.startsWith('/mcp/')) return toolAllowed(req, mcpToken) ? api(req, res, route) : json(res, 403, { error: 'forbidden' });
-    if (!browserAllowed(req, token, { allowRemote, trustProxy })) return json(res, 403, { error: 'forbidden' });
+    if (!browserAllowed(req, token, { allowRemote, crossOrigin, allowedHosts })) return json(res, 403, { error: 'forbidden' });
     return api(req, res, route);
   };
 }
@@ -41,13 +43,13 @@ export function createMiddleware(session, token, { allowRemote = false, trustPro
  * `createMiddleware`, but forwards the request to the bridge on the host, where the agents run.
  * The bridge token is read on every request so it survives a bridge restart.
  */
-export function createProxyMiddleware({ token, bridge, root, stateDir, allowRemote = true, trustProxy = false }) {
+export function createProxyMiddleware({ token, bridge, root, stateDir, allowRemote = true, allowedHosts = [] }) {
   const tokenFile = path.resolve(root, stateDir, BRIDGE_TOKEN_FILE);
   const down = `The agent bridge on the host is not responding (${bridge}). Start it on the host: npx @jantcz/webai bridge`;
   return (req, res, next) => {
     const route = routeOf(req);
     if (route == null) return next();
-    if (!browserAllowed(req, token, { allowRemote, trustProxy })) return json(res, 403, { error: 'forbidden' });
+    if (!browserAllowed(req, token, { allowRemote, allowedHosts })) return json(res, 403, { error: 'forbidden' });
 
     let bridgeToken;
     try {
@@ -162,21 +164,43 @@ function toolAllowed(req, token) {
     && req.headers['x-webai-token'] === token;
 }
 
-function browserAllowed(req, token, opts) {
+export function browserAllowed(req, token, opts) {
   const url = new URL(req.url, 'http://localhost');
   return pageAllowed(req, opts) && (req.headers['x-webai-token'] ?? url.searchParams.get('token')) === token;
 }
 
 /**
  * Whether a request may come from the page in the browser: this machine (unless
- * `allowRemote`) and the same origin. Also guards the script that carries the token.
+ * `allowRemote`) and the same origin (`crossOrigin`: a loopback page on another
+ * port). Also guards the script that carries the token.
  */
-export function pageAllowed(req, { allowRemote = false, trustProxy = false } = {}) {
-  const forwarded = trustProxy && isLoopback(req.socket.remoteAddress);
-  const host = (forwarded && req.headers['x-forwarded-host']?.split(',')[0].trim()) || req.headers.host;
-  const addr = (forwarded && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
-  if (!allowRemote && !(isLoopback(addr) && LOOPBACK.has(hostname(host)))) return false;
+export function pageAllowed(req, { allowRemote = false, crossOrigin = false, allowedHosts = [] } = {}) {
+  const host = req.headers.host;
+  const name = hostname(host);
+  if (crossOrigin) {
+    if (!isLoopback(req.socket.remoteAddress) || !LOOPBACK.has(name)) return false;
+    return loopbackOrigin(req);
+  }
+  if (!allowRemote && !(isLoopback(req.socket.remoteAddress) && LOOPBACK.has(name))) return false;
+  // DNS rebinding needs a DNS name: a name of this machine, an IP address or an allowed host is fine.
+  if (allowRemote && !(LOOPBACK.has(name) || net.isIP(name.replace(/^\[|\]$/g, '')) || allowedHosts.includes(name))) return false;
   return sameOrigin(req, host);
+}
+
+/**
+ * A page on this machine (any port). Sec-Fetch-Site doesn't help here: `localhost`
+ * and `127.0.0.1` are different sites to a browser, so a page on one calling the
+ * other is `cross-site`. The Origin header, which a page can't forge, decides.
+ */
+export function loopbackOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return req.method === 'GET';
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'http:' && LOOPBACK.has(url.hostname);
+  } catch {
+    return false;
+  }
 }
 
 function isLoopback(addr = '') {

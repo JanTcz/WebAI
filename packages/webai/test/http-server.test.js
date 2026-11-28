@@ -193,21 +193,35 @@ test('server: Origin, Sec-Fetch-Site and Host checks', async () => {
   });
 });
 
-test('server: allowRemote skips the host check, trustProxy reads X-Forwarded-*', async () => {
-  await api(stubSession(), { allowRemote: true }, async (call) => {
-    assert.equal((await call('GET', '/__webai/state', { host: 'evil.example' })).status, 200);
-    assert.equal((await call('GET', '/__webai/state', { host: 'evil.example', headers: { origin: 'http://other.example' } })).status, 403);
+test('server: allowRemote lets other machines in, but only under a name rebinding can\'t fake', async () => {
+  await api(stubSession(), { allowRemote: true, allowedHosts: ['myapp.test'] }, async (call) => {
+    assert.equal((await call('GET', '/__webai/state', { host: 'localhost:4321' })).status, 200);
+    assert.equal((await call('GET', '/__webai/state', { host: '192.168.1.10:4321' })).status, 200);
+    assert.equal((await call('GET', '/__webai/state', { host: '[fd00::1]:4321' })).status, 200);
+    assert.equal((await call('GET', '/__webai/state', { host: 'myapp.test:4321' })).status, 200);
+    // a DNS name pointed at this machine (rebinding) is refused even with a matching Origin
+    assert.equal((await call('GET', '/__webai/state', { host: 'evil.example:4321' })).status, 403);
+    assert.equal((await call('GET', '/__webai/state', { host: '192.168.1.10', headers: { origin: 'http://other.example' } })).status, 403);
   });
-  await api(stubSession(), { trustProxy: true }, async (call, s) => {
-    const fwd = (host, xff, origin) => call('GET', '/__webai/state', { host: `localhost:${s.port}`, headers: { 'x-forwarded-host': host, 'x-forwarded-for': xff, origin } });
-    assert.equal((await fwd('localhost:3000, proxy', '127.0.0.1, 10.0.0.1', 'http://localhost:3000')).status, 200);
-    assert.equal((await fwd('localhost:3000', '8.8.8.8', 'http://localhost:3000')).status, 403);
-    assert.equal((await fwd('evil.example', '127.0.0.1', 'http://evil.example')).status, 403);
-  });
-  await api(stubSession(), { trustProxy: false }, async (call, s) => {
-    // forwarded headers are ignored without trustProxy
-    const r = await call('GET', '/__webai/state', { headers: { 'x-forwarded-host': 'evil.example', 'x-forwarded-for': '8.8.8.8' } });
-    assert.equal(r.status, 200);
+});
+
+test('server: crossOrigin takes loopback pages on any port, ignores forwarded headers', async () => {
+  await api(stubSession(), { crossOrigin: true }, async (call, s) => {
+    const h = `127.0.0.1:${s.port}`;
+    const from = (origin, extra = {}) => call('GET', '/__webai/state', { host: h, headers: { origin, ...extra } });
+    assert.equal((await from('http://localhost:3000')).status, 200);
+    assert.equal((await from('http://127.0.0.1:3000', { 'sec-fetch-site': 'same-site' })).status, 200);
+    assert.equal((await from('http://evil.example')).status, 403);
+    assert.equal((await from('https://localhost:3000')).status, 403);
+    assert.equal((await from('not a url')).status, 403);
+    // localhost → 127.0.0.1 is cross-site to a browser, still this machine
+    assert.equal((await from('http://localhost:3000', { 'sec-fetch-site': 'cross-site' })).status, 200);
+    // a forged Host (what a request through a proxy would carry) and X-Forwarded-* change nothing
+    assert.equal((await call('GET', '/__webai/state', { host: 'evil.example', headers: { origin: 'http://localhost:3000' } })).status, 403);
+    assert.equal((await call('GET', '/__webai/state', { host: h, headers: { origin: 'http://localhost:3000', 'x-forwarded-for': '8.8.8.8', 'x-forwarded-host': 'evil.example' } })).status, 200);
+    // no Origin: GET only
+    assert.equal((await request(s.port, 'GET', '/__webai/state', { headers: { host: h, 'x-webai-token': 'T' } })).status, 200);
+    assert.equal((await request(s.port, 'POST', '/__webai/reset', { headers: { host: h, 'x-webai-token': 'T' } })).status, 403);
   });
 });
 
@@ -218,7 +232,7 @@ test('server: pageAllowed edge cases and helpers', () => {
   assert.equal(pageAllowed(req('::ffff:127.0.0.1')), true);
   assert.equal(pageAllowed(req('10.0.0.5')), false);
   assert.equal(pageAllowed(req('10.0.0.5'), { allowRemote: true }), true);
-  assert.equal(pageAllowed(req('10.0.0.5', { 'x-forwarded-for': '127.0.0.1', 'x-forwarded-host': 'localhost:1' }), { trustProxy: true }), false);
+  assert.equal(pageAllowed(req('10.0.0.5'), { crossOrigin: true }), false); // the real address counts
   assert.equal(routeOf({ url: '/__webai/state?x=1' }), '/state');
   assert.equal(routeOf({ url: '/other' }), null);
 });

@@ -165,8 +165,10 @@ import { WebaiScript } from '@jantcz/webai/next/script';
 ```
 
 Only in `next dev`. Next.js has no hook for middleware of its own, so the
-overlay's API runs beside it on port 4399 (`withWebai(config, { port })`) and a
-rewrite sends `/__webai/*` there; Fast Refresh shows the changes. Without
+overlay's API runs beside it on `127.0.0.1:4399` (`withWebai(config, { port })`)
+and the page talks to it directly, for pages on this machine only (not through a
+rewrite: Next's proxy doesn't pass on the browser's address, so the API couldn't
+tell this machine from the network). Fast Refresh shows the changes. Without
 touching the code, `npx @jantcz/webai --target http://localhost:3000` works too.
 
 ### Any other Node server
@@ -495,8 +497,9 @@ isn't offered unless allowed in `allowedTools`. Codex runs with `--sandbox works
   (another port on localhost);
 - accept connections only from this machine with Host `localhost`/`127.0.0.1`,
   even when `--host` exposes the site to the network. This also
-  prevents DNS rebinding. Behind the Next.js rewrite the browser's address and
-  host come from `X-Forwarded-For`/`-Host`, trusted only from this machine.
+  prevents DNS rebinding. With Next.js the page (on another port of this
+  machine) calls the API on `127.0.0.1:4399` directly, with CORS only for pages
+  on `localhost`/`127.0.0.1`.
 
 The token reaches the page in `/__webai/boot.js`, which is served only under
 the same rules.
@@ -507,7 +510,9 @@ imported data), that content could carry instructions for the agent. Review
 what the agent changed, as with any AI edit.
 
 `allowRemote: true` allows access from other devices; "Other" then can't be
-changed from the panel. The dev server in the container (bridge) skips the
+changed from the panel. Host must still be `localhost`, an IP address or a name
+in `allowedHosts` (e.g. `['myapp.test']`), so a foreign domain pointed at your
+machine (DNS rebinding) is refused. The dev server in the container (bridge) skips the
 address check, since the browser comes in through the Docker network. That's
 why compose binds the port to `127.0.0.1`.
 

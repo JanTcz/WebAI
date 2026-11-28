@@ -7,7 +7,8 @@ import { createElement } from 'react';
  */
 export function WebaiScript() {
   if (process.env.NODE_ENV !== 'development') return null;
-  return createElement('script', { type: 'module', src: '/__webai/boot.js', async: true });
+  // withWebai puts the sidecar's address here (next.config `env`); the page loads the overlay from it.
+  return createElement('script', { type: 'module', src: process.env.WEBAI_BOOT_URL || '/__webai/boot.js', async: true });
 }
 
 export default WebaiScript;

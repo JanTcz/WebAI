@@ -43,47 +43,52 @@ test('outside next dev the config passes through untouched (object and function 
   assert.equal(DEFAULT_PORT, 4399);
 });
 
-test('next dev: sidecar serves /__webai, anything else is 404; rewrites sent to it', async () => {
+test('next dev: sidecar on 127.0.0.1 serves /__webai, the page gets its address through env', async () => {
   log();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'webai-next-'));
-  const out = await withWebai({ a: 1 }, { port: 0, root })(DEV, {});
+  const out = await withWebai({ a: 1, env: { MINE: 'x' } }, { port: 0, root })(DEV, {});
   assert.equal(out.a, 1);
-  const { server } = await globalThis[KEY];
+  assert.equal(out.rewrites, undefined); // no rewrite: Next's proxy would hide the client's address
+  const { server, base } = await globalThis[KEY];
   const port = server.address().port;
+  assert.equal(base, `http://127.0.0.1:${port}/__webai`);
+  assert.deepEqual(out.env, { MINE: 'x', WEBAI_BOOT_URL: `${base}/boot.js` });
+  assert.equal(process.env.WEBAI_BOOT_URL, `${base}/boot.js`);
   assert.equal(await request(port, '/other'), 404);
-  assert.equal(await request(port, '/__webai/boot.js'), 200);
+  assert.equal(await request(port, '/__webai/boot.js'), 200); // loopback socket, Host 127.0.0.1
   assert.equal(console.log.mock.calls.length, 1);
   assert.match(console.log.mock.calls[0].arguments[0], /^\[webai\] /);
-
-  const rewrites = await out.rewrites();
-  assert.deepEqual(rewrites, [{ source: '/__webai/:path*', destination: 'http://127.0.0.1:0/__webai/:path*' }]);
   // the second call reuses the sidecar
   const again = await startSidecar(port + 1, {});
   assert.equal(again.server, server);
 });
 
-test('rewrites merge: array form, object form with and without beforeFiles, function config', async () => {
+test('sidecar: a port held by the same project is left to it; anything else is an error', async () => {
   log();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'webai-next-'));
-  const mine = [{ source: '/__webai/:path*', destination: 'http://127.0.0.1:0/__webai/:path*' }];
-  const arr = await withWebai({ rewrites: async () => [{ source: '/a', destination: '/b' }] }, { port: 0, root })(DEV, {});
-  assert.deepEqual(await arr.rewrites(), [...mine, { source: '/a', destination: '/b' }]);
-  const objBefore = await withWebai(() => ({ rewrites: () => ({ beforeFiles: [{ source: '/x', destination: '/y' }], afterFiles: [1] }) }), { port: 0 })(DEV, {});
-  assert.deepEqual(await objBefore.rewrites(), { beforeFiles: [...mine, { source: '/x', destination: '/y' }], afterFiles: [1] });
-  const objNone = await withWebai({ rewrites: async () => ({ fallback: [2] }) }, { port: 0 })(DEV, {});
-  assert.deepEqual(await objNone.rewrites(), { fallback: [2], beforeFiles: mine });
-  const nullish = await withWebai({ rewrites: () => undefined }, { port: 0 })(DEV, {});
-  assert.deepEqual(await nullish.rewrites(), mine);
-});
-
-test('sidecar: port already taken by another process leaves the overlay to it', async () => {
-  const blocker = net.createServer();
+  // "another process" of the same project: a sidecar for this root already listens
+  const first = await startSidecar(0, { root });
+  const port = first.server.address().port;
+  const kept = globalThis[KEY];
+  delete globalThis[KEY];
+  try {
+    const second = await startSidecar(port, { root });
+    assert.deepEqual(second, { base: `http://127.0.0.1:${port}/__webai`, server: null, webai: null });
+    delete globalThis[KEY];
+    await assert.rejects(startSidecar(port, { root: fs.mkdtempSync(path.join(os.tmpdir(), 'webai-next-')) }), /Port \d+ is taken \(webai of another project\)/);
+  } finally {
+    delete globalThis[KEY];
+    globalThis[KEY] = kept;
+  }
+  const blocker = net.createServer((c) => c.destroy());
   await new Promise((r) => blocker.listen(0, '127.0.0.1', r));
   try {
-    assert.equal(await startSidecar(blocker.address().port, {}), null);
-    assert.equal(await globalThis[KEY], null);
+    delete globalThis[KEY];
+    await assert.rejects(startSidecar(blocker.address().port, { root }), /another program/);
   } finally {
     blocker.close();
+    delete globalThis[KEY];
+    globalThis[KEY] = kept;
   }
 });
 
@@ -108,8 +113,9 @@ test('default sidecar port is 4399 (server faked, nothing is bound)', async () =
       listened.push([port, host]);
       setImmediate(cb);
     },
+    address: () => ({ port: 4399 }),
   }));
   const out = await withWebai({}, { root: fs.mkdtempSync(path.join(os.tmpdir(), 'webai-next-')) })(DEV, {});
   assert.deepEqual(listened, [[4399, '127.0.0.1']]);
-  assert.match((await out.rewrites())[0].destination, /^http:\/\/127\.0\.0\.1:4399\/__webai\//);
+  assert.equal(out.env.WEBAI_BOOT_URL, 'http://127.0.0.1:4399/__webai/boot.js');
 });
