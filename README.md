@@ -6,7 +6,7 @@
 </h1>
 
 [![test](https://github.com/JanTcz/WebAI/actions/workflows/test.yml/badge.svg)](https://github.com/JanTcz/WebAI/actions/workflows/test.yml)
-[![coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/JanTcz/WebAI/actions/workflows/test.yml "Lines, branches and functions of the core; npm test fails below 100 %")
+[![coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/JanTcz/WebAI/actions/workflows/test.yml "Lines, branches and functions of the core; npm test fails below 100%")
 [![npm](https://img.shields.io/npm/v/@jantcz/webai)](https://www.npmjs.com/package/@jantcz/webai)
 [![Socket Badge](https://socket.dev/api/badge/npm/package/@jantcz/webai)](https://socket.dev/npm/package/@jantcz/webai)
 
@@ -51,8 +51,9 @@ Gemini CLI, OpenCode, Pi, any command of your own, or the built-in agent
 - **Nothing in production:** dev-only; the build has no script, no
   attributes, no trace of it (the Astro example's tests check that).
 - **Exact source location** where the framework allows it: Astro templates
-  (from Astro's own compiler) and static HTML get `file:line:column`; elsewhere
-  the agent finds the element by its selector, text and HTML.
+  (from Astro's own compiler), React on Vite and static HTML get
+  `file:line:column`; elsewhere the agent finds the element by its selector,
+  text and HTML.
 - **Version history:** ◀ ▶ in the panel step back and forward through every
   answer's changes, without touching your git repository.
 
@@ -91,7 +92,7 @@ come from `webai.config.mjs` there. `npx @jantcz/webai --help` lists the rest.
 
 ```bash
 docker run --rm -it -p 127.0.0.1:4300:4300 -v "$PWD":/site ghcr.io/jantcz/webai
-docker run --rm -it -p 127.0.0.1:4300:4300 -v "$PWD":/site ghcr.io/jantcz/webai --target http://host.docker.internal:3000 --root /site
+docker run --rm -it -p 127.0.0.1:4300:4300 -v "$PWD":/site --add-host=host.docker.internal:host-gateway ghcr.io/jantcz/webai --target http://host.docker.internal:3000 --root /site
 ```
 
 The image is built for amd64 and arm64 on every release
@@ -137,7 +138,7 @@ export default defineConfig({
       claude: {
         permissionMode: 'acceptEdits',    // may edit files; shell and other tools ask in the panel
         allowedTools: ['Bash(npm run check)'],  // allowed without asking
-        model: 'claude-sonnet-5-5',
+        model: 'sonnet',
       },
     }),
   ],
@@ -194,18 +195,12 @@ Shift+click an element and ask your agent about it ("why is this not centered?",
 (plugin options) a pick only selects the element and the chat panel stays closed. Details are in
 [MCP server](#mcp-server-the-browser-for-your-own-agent-harness).
 
-### Releasing
-
-Bump `version` in `packages/webai/package.json`, commit, then push a tag `v<version>`.
-`.github/workflows/release.yml` runs the tests and publishes `@jantcz/webai` to npm
-(Trusted Publishing with provenance, no token) and `ghcr.io/jantcz/webai`.
-
 ### This repository
 
 ```bash
 npm install --prefix examples/astro
 npm run dev          # http://localhost:4321, Shift+click an element
-npm test             # the core with 100 % coverage, the editor, the Astro example's build
+npm test             # the core with 100% coverage, the editor, the Astro example's build
 ```
 
 `examples/` also has `vite-react`, `next` and `static` (`npm install && npm run dev` in each).
@@ -390,7 +385,14 @@ Openverse; no shell, and no access outside the project, to `.env*`,
 - **OpenRouter**: set `OPENROUTER_API_KEY` (or `WEBAI_API_KEY`) where the dev
   server (or the CLI) runs. Keys never go into the project's files.
 - **Custom**: any OpenAI-compatible endpoint, e.g. `http://localhost:11434/v1`
-  for Ollama.
+  for Ollama. `WEBAI_API_KEY` goes to it only when the URL is in the config
+  (`webai: { provider: 'custom', baseUrl }`) or on this machine: a URL typed in
+  the panel could come from a script on the page, so it gets no key.
+
+Each key goes only to the host it belongs to (`OPENROUTER_API_KEY` only to
+`openrouter.ai`, nothing to the keyless Kilo Gateway). The agent's file tools
+stay inside the project: no `.git`, `.env*`, `.npmrc`, `node_modules`, CI or
+editor folders (case-insensitively), and no symlinks leading out.
 
 ```js
 webai({ webai: { provider: 'openrouter', model: 'openrouter/free' } })
@@ -411,7 +413,7 @@ The conversation is kept in `.webai/agent/<session>.json`.
   script on the dev page can read the overlay's token. Every settings change is
   also printed to the terminal.
 - **Model and effort** (Claude: haiku/sonnet/opus). Switching the model
-  mid-conversation works, but the next message is a one-off more expensive:
+  mid-conversation works, but the next message costs more, once:
   the new model writes the whole context into its cache again (measured: a
   follow-up on Haiku ~$0.001, the first one after switching to Sonnet ~$0.31).
 - **Element picking:** Shift+click, Alt+click, right click. **Panel:** left/right.
@@ -432,7 +434,7 @@ Agent settings are in `.webai/settings.json`, UI preferences in `localStorage`.
 | subagent `a11y-reviewer` | accessibility review, read-only |
 | subagent `copy-editor` | proofreading Czech copy, read-only |
 
-Claude Code gets them via `--plugin-dir` (names `webai:…`, verified). Codex
+Claude Code gets them via `--plugin-dir` (named `webai:…`). Codex
 and Gemini look for skills only inside the project, so on first use they are
 linked into `.agents/skills/` (and `.gemini/agents/`; for Codex,
 `.codex/agents/*.toml` is generated). Existing files are never overwritten.
@@ -447,9 +449,9 @@ ignores `annotateSourceFile`. Hence a custom Vite plugin over the AST from
 `@astrojs/compiler-rs`. Position units differ between its versions (0.3 bytes,
 0.5 JS string characters), so the plugin checks each position against the
 actual `<tag`. A broken template is left alone and Astro shows the error.
-Static HTML (the CLI's folder mode, the editor) is tagged the same way. Pages
-from other frameworks (React, Vue, Next.js, server templates) have no
-positions: the agent gets the CSS selector, text and an HTML excerpt and finds
+Static HTML (the CLI's folder mode, the editor) is tagged the same way, and
+React on Vite gets positions from the `jsxDEV` source argument. Pages from other
+frameworks (Vue, Next.js, server templates) have no positions: the agent gets the CSS selector, text and an HTML excerpt and finds
 the element in the sources itself, which a coding agent does in one or two
 searches. It also gets the `data-testid` if there is one, and, in Astro, the
 chain of files the component is nested in.
@@ -531,6 +533,20 @@ Requires Node 20+.
 | Codex, Gemini CLI | written from docs and sources, **not verified live**: mainly the option order of `codex exec … resume <id>` and `gemini --session-id`. Codex reports tokens, not cost. |
 
 Custom adapter: `agents: [myAdapter]` in the options, interface in `src/index.d.ts`.
+
+## Releasing (maintainers)
+
+Bump `version` in `packages/webai/package.json`, commit, then push a tag `v<version>`.
+`.github/workflows/release.yml` runs the tests and publishes `@jantcz/webai` to npm
+(Trusted Publishing with provenance, no token) and `ghcr.io/jantcz/webai`.
+
+## No warranty
+
+webai is a development tool that lets an AI agent change your source code. Use
+it on a project under git and review the changes before you commit them (the
+◀ ▶ version history doesn't replace git). Much of webai itself was written with
+AI coding agents; it is covered by tests, but it comes **as is, without
+warranty** of any kind (see [LICENSE](LICENSE)). Never run it in production.
 
 ## License
 

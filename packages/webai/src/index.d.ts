@@ -142,6 +142,8 @@ export interface BuiltInAgentOptions {
    * Where requests go. `kilo` (default): Kilo Gateway's free models, no key.
    * `openrouter`: needs OPENROUTER_API_KEY (or WEBAI_API_KEY) where the dev server runs.
    * `custom`: any OpenAI-compatible endpoint (`baseUrl`), e.g. a local Ollama.
+   * WEBAI_API_KEY goes to a custom endpoint only when its URL is set here or is
+   * this machine: one typed in the panel could come from a script on the page.
    */
   provider?: 'kilo' | 'openrouter' | 'custom';
   /** A model ID; without it the provider's default, switching to the next free model when busy. */
@@ -162,7 +164,7 @@ export interface WebAiOptions {
    */
   chat?: boolean;
   /**
-   * Let a local agent harness read the browser through MCP (`npx webai mcp`): the picked
+   * Let a local agent harness read the browser through MCP (`npx @jantcz/webai mcp`): the picked
    * element, console, live DOM. Default `true`; `false` also removes the endpoint.
    */
   mcp?: boolean;
@@ -180,6 +182,8 @@ export interface WebAiOptions {
   opencode?: OpenCodeOptions;
   pi?: PiOptions;
   custom?: CustomOptions;
+  /** The built-in agent (Kilo Gateway, OpenRouter or a custom endpoint). */
+  webai?: BuiltInAgentOptions;
   /**
    * URL of the bridge on the host (`webai-bridge`) when the dev server runs in a container.
    * Defaults to env `WEBAI_BRIDGE`. Agents then run on the host and agent options

@@ -55,7 +55,7 @@ export function readEndpoint({ root, stateDir = '.webai', bridge }) {
     try {
       return { url: bridge, token: fs.readFileSync(path.join(dir, BRIDGE_TOKEN_FILE), 'utf8').trim() };
     } catch {
-      throw new Error(`No bridge token in ${dir}. Start the bridge for this project on the host: npx webai bridge --root ${root}`);
+      throw new Error(`No bridge token in ${dir}. Start the bridge for this project on the host: npx @jantcz/webai bridge --root ${root}`);
     }
   }
   try {

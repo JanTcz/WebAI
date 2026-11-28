@@ -57,7 +57,7 @@ test('endpoint: in a monorepo the newest dev server one level down is found, the
 
 test('endpoint: a bridge is addressed explicitly, its token comes from the state folder', () => {
   const root = tmp();
-  assert.throws(() => readEndpoint({ root, bridge: 'http://127.0.0.1:4400' }), /No bridge token.*npx webai bridge/s);
+  assert.throws(() => readEndpoint({ root, bridge: 'http://127.0.0.1:4400' }), /No bridge token.*npx @jantcz\/webai bridge/s);
   fs.mkdirSync(path.join(root, '.webai'));
   fs.writeFileSync(path.join(root, '.webai', BRIDGE_TOKEN_FILE), 'tok\n');
   assert.deepEqual(readEndpoint({ root, bridge: 'http://127.0.0.1:4400' }), { url: 'http://127.0.0.1:4400', token: 'tok' });

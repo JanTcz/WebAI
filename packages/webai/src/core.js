@@ -106,7 +106,7 @@ export function createWebai(options = {}) {
         .then((r) => r.json())
         .catch(() => null);
       return `AI overlay active: ${how} on a page element. Agents via bridge ${bridge}`
-        + (state ? `: ${state.agents}.` : ', which is not running yet (on the host: npx webai bridge).');
+        + (state ? `: ${state.agents}.` : ', which is not running yet (on the host: npx @jantcz/webai bridge).');
     },
     dispose() {
       session?.dispose();

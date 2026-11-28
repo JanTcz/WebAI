@@ -61,7 +61,7 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "astro": ">=7",
+    "astro": ">=4",
     "vite": ">=5",
     "next": ">=14",
     "react": ">=18"

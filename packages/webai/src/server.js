@@ -43,7 +43,7 @@ export function createMiddleware(session, token, { allowRemote = false, trustPro
  */
 export function createProxyMiddleware({ token, bridge, root, stateDir, allowRemote = true, trustProxy = false }) {
   const tokenFile = path.resolve(root, stateDir, BRIDGE_TOKEN_FILE);
-  const down = `The agent bridge on the host is not responding (${bridge}). Start it on the host: npx webai-bridge`;
+  const down = `The agent bridge on the host is not responding (${bridge}). Start it on the host: npx @jantcz/webai bridge`;
   return (req, res, next) => {
     const route = routeOf(req);
     if (route == null) return next();
