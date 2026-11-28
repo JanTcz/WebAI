@@ -47,6 +47,21 @@ test('static folder mode: serves files with the overlay injected', async () => {
   }
 });
 
+test('--no-chat: a pick only selects the element (chat: false reaches the page)', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'index.html'), '<html><body><h1>Hi</h1></body></html>');
+  const config = async (args) => {
+    const running = await main([dir, '--port', '0', ...args], { logger: quiet().logger });
+    try {
+      return (await get(`${running.url}__webai/boot.js`)).body;
+    } finally {
+      running.close();
+    }
+  };
+  assert.match(await config(['--no-chat']), /"chat":false/);
+  assert.match(await config([]), /"chat":true/);
+});
+
 test('static mode defaults to the current folder; config file and 0.0.0.0 host', async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'index.html'), '<p>x</p>');

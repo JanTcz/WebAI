@@ -27,6 +27,7 @@ Options:
   --bridge <url>     mcp: use the bridge on the host instead of the dev server (Docker), e.g. http://127.0.0.1:4400
   --config <file>    options (default export), default <root>/${CONFIG_FILE}
   --allow-remote     let other machines use the overlay (in a container: the Docker network)
+  --no-chat          Shift+click only picks the element (for your own agent harness via webai mcp)
   --open             open the browser
   -h, --help
 
@@ -46,6 +47,7 @@ export async function main(argv = process.argv.slice(2), { logger = consoleLogge
       bridge: { type: 'string' },
       config: { type: 'string' },
       'allow-remote': { type: 'boolean', default: false },
+      'no-chat': { type: 'boolean', default: false },
       open: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
     },
@@ -71,7 +73,7 @@ export async function main(argv = process.argv.slice(2), { logger = consoleLogge
   if (dir && !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${dir} is not a folder.`);
   const root = path.resolve(values.root ?? dir ?? '.');
   const options = await loadConfig(root, values.config, logger);
-  const w = createWebai({ ...options, root, logger, reload: true, allowRemote: values['allow-remote'] || options.allowRemote });
+  const w = createWebai({ ...options, root, logger, reload: true, allowRemote: values['allow-remote'] || options.allowRemote, ...(values['no-chat'] ? { chat: false } : {}) });
   const handler = values.target ? proxyTo(values.target) : staticFiles(dir);
 
   const server = http.createServer((req, res) => chain([w.middleware, w.injector], req, res, () => handler(req, res)));
