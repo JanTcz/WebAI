@@ -28,8 +28,11 @@ export function staticFiles(dir) {
     } catch {
       return send(res, 400, 'Bad request');
     }
+    // A NUL byte makes fs throw (and would take the server down with it).
+    if (rel.includes('\0')) return send(res, 400, 'Bad request');
     // Dotfiles (.env, .git, .webai) stay private, and nothing outside the folder is served.
-    if (rel.split('/').some((part) => part.startsWith('.'))) return send(res, 404, `Not found: ${rel}`);
+    // Both separators: on Windows `x\..\.env` would otherwise slip through.
+    if (rel.split(/[/\\]/).some((part) => part.startsWith('.'))) return send(res, 404, `Not found: ${rel}`);
     let file = path.join(dir, rel);
     // Defense in depth: the dotfile check above already rejects every `..` segment, so this can't trigger.
     /* node:coverage ignore next */
@@ -41,10 +44,15 @@ export function staticFiles(dir) {
     // Clean URLs: /about → about.html
     if (!fs.existsSync(file) && !path.extname(file) && fs.existsSync(`${file}.html`)) file = `${file}.html`;
     if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return send(res, 404, `Not found: ${rel}`);
-    if (!inside(fs.realpathSync(dir), fs.realpathSync(file))) return send(res, 403, 'Forbidden'); // a symlink out
-
+    let body;
+    try {
+      if (!inside(fs.realpathSync(dir), fs.realpathSync(file))) return send(res, 403, 'Forbidden'); // a symlink out
+      body = fs.readFileSync(file);
+    } catch {
+      // Unreadable, or gone between the checks above and here (the agent is editing): not a crash.
+      return send(res, 404, `Not found: ${rel}`);
+    }
     const type = mimeType(file);
-    let body = fs.readFileSync(file);
     if (type.startsWith('text/html')) body = annotateHtml(body.toString('utf8'), path.relative(dir, file).split(path.sep).join('/'));
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
     res.end(req.method === 'HEAD' ? undefined : body);

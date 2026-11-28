@@ -255,6 +255,16 @@ test('static: serves files, annotates HTML, clean URLs, directories, HEAD', asyn
     const esc = await get(s.port, '/%3Cb%3E%26');
     assert.equal(esc.status, 404);
     assert.ok(esc.body.includes('&#60;b&#62;&#38;') && !esc.body.includes('<b>'));
+    // a NUL byte is a bad request, not a crash; a backslash can't hide a dotfile
+    assert.equal((await get(s.port, '/%00')).status, 400);
+    assert.equal((await get(s.port, '/index.html%00')).status, 400);
+    assert.equal((await get(s.port, '/sub%5C..%5C.env')).status, 404);
+    // an unreadable file is a 404, not a crash
+    fs.writeFileSync(path.join(dir, 'locked.html'), 'x');
+    fs.chmodSync(path.join(dir, 'locked.html'), 0);
+    if (process.getuid?.() !== 0) assert.equal((await get(s.port, '/locked.html')).status, 404);
+    fs.chmodSync(path.join(dir, 'locked.html'), 0o644);
+    assert.equal((await get(s.port, '/')).status, 200); // still serving
   } finally {
     s.close();
   }
