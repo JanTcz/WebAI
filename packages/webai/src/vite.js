@@ -77,7 +77,9 @@ export default function webai(options = {}) {
   let w = null;
   return {
     name: '@jantcz/webai',
-    apply: 'serve',
+    // Only the dev server: not a build, and not Vitest (which resolves plugins as `serve` too; positions
+    // in the markup would change snapshots, and every test run would start a session).
+    apply: (config, { command, mode }) => command === 'serve' && mode !== 'test' && !process.env.VITEST,
     // Before Vite's own resolver: React's dev runtime is swapped for the one that records source places.
     enforce: 'pre',
     // For other plugins (and tests): the running instance, `null` before the config is resolved.

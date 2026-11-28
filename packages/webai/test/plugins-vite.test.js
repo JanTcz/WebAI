@@ -15,7 +15,15 @@ test('vite plugin: serve only, wires the overlay before Vite middlewares', async
   const root = tmp();
   const plugin = webai({ allowRemote: true });
   assert.equal(plugin.name, '@jantcz/webai');
-  assert.equal(plugin.apply, 'serve');
+  assert.equal(plugin.apply({}, { command: 'serve', mode: 'development' }), true);
+  assert.equal(plugin.apply({}, { command: 'build', mode: 'production' }), false);
+  assert.equal(plugin.apply({}, { command: 'serve', mode: 'test' }), false); // Vitest
+  process.env.VITEST = 'true';
+  try {
+    assert.equal(plugin.apply({}, { command: 'serve', mode: 'development' }), false);
+  } finally {
+    delete process.env.VITEST;
+  }
   assert.equal(plugin.api.webai, null);
   const logger = fakeLogger();
   plugin.configResolved({ root, logger });
