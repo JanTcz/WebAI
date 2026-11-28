@@ -96,3 +96,16 @@ test('history: keeps at most 200 versions, dropping the oldest', () => {
   assert.equal(list.versions[199].label, 'newest');
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('history: build output and caches stay out of the versions even without a .gitignore', () => {
+  const root = project();
+  const h = new History(root, path.join(root, '.webai'));
+  write(root, 'index.html', 'one');
+  for (const dir of ['.next', '.svelte-kit', 'build']) {
+    fs.mkdirSync(path.join(root, dir));
+    write(root, `${dir}/out.js`, 'generated');
+  }
+  assert.equal(h.snapshot('Start').current, 0);
+  write(root, '.next/out.js', 'regenerated'); // only build output changed: no new version
+  assert.equal(h.snapshot('nothing of yours changed'), null);
+});

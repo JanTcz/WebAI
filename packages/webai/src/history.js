@@ -14,6 +14,8 @@ const MAX_VERSIONS = 200;
  * Going back and then letting the agent change something drops the versions after
  * it, as in an editor's undo; your own edits are never dropped.
  */
+const EXCLUDE = ['.webai/', 'node_modules/', 'dist/', '.astro/', '.next/', '.nuxt/', '.svelte-kit/', '.output/', '.vercel/', '.netlify/', '.turbo/', '.cache/', '.parcel-cache/', 'build/', 'coverage/', 'target/', 'venv/', '.venv/', '__pycache__/'];
+
 export class History {
   constructor(root, stateDir) {
     this.root = root;
@@ -31,7 +33,9 @@ export class History {
         execFileSync('git', ['init', '--quiet'], { cwd: this.root, stdio: 'ignore', env: { ...process.env, GIT_DIR: this.dir } });
       }
       fs.mkdirSync(path.join(this.dir, 'info'), { recursive: true });
-      fs.writeFileSync(path.join(this.dir, 'info', 'exclude'), '.webai/\nnode_modules/\ndist/\n.astro/\n');
+      // Build output and caches even when the project's .gitignore lacks them (an app in a monorepo
+      // whose ignores are at the repo root): a snapshot of .next blocks the dev server for seconds.
+      fs.writeFileSync(path.join(this.dir, 'info', 'exclude'), `${EXCLUDE.join('\n')}\n`);
     } catch {
       this.enabled = false; // no git: no history, everything else works
     }
