@@ -11,7 +11,11 @@ export function buildPrompt({ message, element, page }) {
   lines.push(`element: ${element.tag}`);
   if (element.selector) lines.push(`selector: ${element.selector}`);
   if (element.text) lines.push(`text: ${JSON.stringify(element.text)}`);
-  if (element.html) lines.push('html:', '```html', element.html, '```');
+  if (element.html) {
+    // A fence longer than any run of backticks in the HTML, so the page can't close it and add its own "[Request]".
+    const fence = '`'.repeat(Math.max(3, ...(element.html.match(/`+/g) ?? []).map((r) => r.length + 1)));
+    lines.push('html:', `${fence}html`, element.html, fence);
+  }
   lines.push('', '[Request]', message);
   return lines.join('\n');
 }
