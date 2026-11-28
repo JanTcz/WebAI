@@ -35,7 +35,7 @@ h3 { font-size: 1.0625rem; }
 .wrap { width: min(100% - 2.5rem, 64rem); margin-inline: auto; }
 
 .site-header { border-bottom: 1px solid var(--line); }
-.site-header__inner { display: flex; align-items: center; justify-content: space-between; min-height: 3.75rem; }
+.site-header__inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1.25rem; min-height: 3.75rem; padding-block: 0.5rem; }
 .brand { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--text); font-weight: 700; font-size: 1.2rem; text-decoration: none; }
 .brand__mark { width: 1.6rem; height: 1.6rem; }
 nav { display: flex; gap: 1.25rem; font-size: 0.95rem; }
