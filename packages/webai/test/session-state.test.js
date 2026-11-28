@@ -223,6 +223,39 @@ test('session: stop escalates to SIGTERM for an agent that ignores SIGINT', asyn
   assert.equal((await d).error, 'Stopped.');
 });
 
+test('session: stop ends with SIGKILL for an agent that ignores SIGINT and SIGTERM', async () => {
+  const a = adapter(`process.on('SIGINT',()=>{}); process.on('SIGTERM',()=>{}); out({type:'text',text:'ready'}); setInterval(()=>{},1000)`);
+  const { s } = make({ fake: a });
+  const ready = next(s, 'text');
+  s.send(msg());
+  await ready;
+  const proc = s.proc;
+  mock.timers.enable({ apis: ['setTimeout'] });
+  s.stop();
+  mock.timers.tick(3000);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(proc.exitCode, null); // SIGTERM ignored
+  mock.timers.tick(3000);
+  mock.timers.reset();
+  assert.equal((await next(s, 'done')).error, 'Stopped.');
+  assert.equal(proc.signalCode, 'SIGKILL');
+});
+
+test('session: after New no agent starts until the old one has exited; overlong messages are refused', async () => {
+  const a = adapter(`process.on('SIGINT',()=>setTimeout(()=>process.exit(0),300)); out({type:'text',text:'ready'}); setInterval(()=>{},1000)`);
+  const { s } = make({ fake: a });
+  const ready = next(s, 'text');
+  s.send(msg());
+  await ready;
+  const old = s.proc;
+  s.reset();
+  assert.throws(() => s.send(msg()), /still stopping/);
+  await new Promise((r) => old.once('close', r));
+  assert.equal(s.exiting, null);
+  assert.throws(() => s.send({ message: 'x'.repeat(20_001) }), /too long/);
+  s.dispose();
+});
+
 test('session: cleanup after stop is asynchronous, a failing cleanup is ignored', async () => {
   const marker = path.join(fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'webai-marker-')), 'cleaned');
   const mk = (cleanup) => adapter('', {

@@ -8,6 +8,9 @@ import { buildPrompt } from './prompt.js';
 
 const MAX_EVENTS = 1000;
 
+/** Some CLIs get the prompt as an argument, and Linux caps one argument at 128 KiB. */
+const MAX_MESSAGE = 20_000;
+
 const SYSTEM_PROMPT = `You are connected to a browser overlay of a website running in development.
 The user points at an element on the rendered page and asks for a change.
 Each message carries the element's CSS selector, its text and an HTML excerpt,
@@ -209,7 +212,8 @@ export class AgentSession {
     this.write('settings.json', this.settings);
     if (JSON.stringify(this.settings) !== previous) {
       // Settings changes from the browser (mainly the custom command) should show in the terminal too.
-      this.logger?.info(`Overlay settings: ${JSON.stringify(this.settings)}`);
+      // Without credentials a URL may carry (https://user:key@host).
+      this.logger?.info(`Overlay settings: ${JSON.stringify(this.settings).replace(/\/\/[^/@"\s]+@/g, '//***@')}`);
     }
     if (this.settings.agent !== before) {
       const resumed = this.current.started;
@@ -239,6 +243,8 @@ export class AgentSession {
 
   send({ message, element, page }) {
     if (this.busy) throw new Error('The agent is still working on the previous message.');
+    if (this.exiting) throw new Error('The previous agent is still stopping, try again in a moment.');
+    if (String(message).length > MAX_MESSAGE) throw new Error(`The message is too long (over ${MAX_MESSAGE} characters).`);
     if (this.available[this.settings.agent] === null) throw new Error(`${this.agent.label} is not installed.`);
     const settings = this.settings[this.settings.agent];
     // The files before the agent touches them: the first version, or your edits since the last.
@@ -281,6 +287,8 @@ export class AgentSession {
     });
     proc.cleanup = cleanup; // cleanup outside the process (container), see killGroup
     this.proc = proc;
+    // After "New" the old process may still be exiting: no new agent until it has (see send).
+    proc.on('close', () => this.exiting === proc && (this.exiting = null));
     let stderr = '';
     let buffer = '';
     let finished = false;
@@ -350,7 +358,8 @@ export class AgentSession {
       buffer = '';
     }));
     proc.stderr.setEncoding('utf8');
-    proc.stderr.on('data', (chunk) => (stderr += chunk));
+    // Only the end matters (it goes into an error message); a chatty agent must not fill the memory.
+    proc.stderr.on('data', (chunk) => (stderr = (stderr + chunk).slice(-8000)));
 
     proc.on('error', (err) => {
       if (!current()) return;
@@ -433,7 +442,10 @@ export class AgentSession {
     const proc = this.proc;
     this.stopping = proc;
     killGroup(proc, 'SIGINT');
-    setTimeout(() => proc.exitCode == null && proc.signalCode == null && killGroup(proc, 'SIGTERM'), 3000).unref();
+    const alive = () => proc.exitCode == null && proc.signalCode == null;
+    setTimeout(() => alive() && killGroup(proc, 'SIGTERM'), 3000).unref();
+    // An agent that ignores SIGTERM too would keep editing next to the next one.
+    setTimeout(() => alive() && killGroup(proc, 'SIGKILL'), 6000).unref();
     return true;
   }
 
@@ -448,7 +460,7 @@ export class AgentSession {
 
   /** New conversation for all agents. */
   reset() {
-    this.stop();
+    if (this.stop()) this.exiting = this.proc;
     this.proc = null; // this discards the exiting process's output (see current() in run)
     this.pending.clear();
     this.state = { sessions: {} };
