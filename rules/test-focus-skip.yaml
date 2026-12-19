@@ -1,0 +1,45 @@
+rules:
+  - id: WEBAI-TEST-FOCUS-SKIP
+    message: >-
+      A test switched off or singled out: .skip, .todo, .only, .expectFailure, the options { skip: true or a text }, { todo },
+      { only }, { expectFailure }, t.todo(), runOnly, xit, fit. Such a test is green whatever the code does, and .only silences
+      its siblings when the file is run directly. Fix the test or delete it and say so. A skip on a condition the test names
+      ({ skip: canRunAsRoot ? false : 'needs root' }, t.skip(reason) after a check) says so in the report and is let through.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $T.only(...)
+              - pattern: $T.skip(...)
+              - pattern: $T.todo(...)
+              - pattern: $T.expectFailure(...)
+              - pattern: $T.fails(...)
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?:[\w$]+\.)?(?:test|it|describe|suite)$
+      - patterns:
+          - pattern-either:
+              - pattern: $C.todo(...)
+              - pattern: $C.runOnly(...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(?:t|ctx|[\w$]*[cC]ontext)$
+      - patterns:
+          - pattern-either:
+              - pattern: $F($NAME, $OPTIONS, ...)
+              - pattern: $C.test($NAME, $OPTIONS, ...)
+          - metavariable-regex:
+              metavariable: $OPTIONS
+              regex: (?s)^\{.*(?:\b(?:todo|only|expectFailure)\b\s*[:,}]|\bskip\s*:\s*(?:true\b|['"`])).*$
+      - pattern: xit(...)
+      - pattern: xtest(...)
+      - pattern: xdescribe(...)
+      - pattern: fit(...)
+      - pattern: fdescribe(...)
+      - pattern-regex: import\s*\{[^}]*\b(?:skip|todo|only|expectFailure)\b[^}]*\}\s*from\s*['"]node:test['"]
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

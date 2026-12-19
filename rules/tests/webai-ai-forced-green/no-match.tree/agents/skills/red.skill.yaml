@@ -1,0 +1,5 @@
+# An agent's skill is prose that teaches a protocol, not a script: its RED commit is made with --no-verify on purpose.
+name: red
+description: The contract first.
+body: |
+  Commit the tests alone: git commit --no-verify -m "RED: ..." -- <test files>

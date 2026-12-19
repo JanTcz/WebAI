@@ -1,0 +1,23 @@
+rules:
+  - id: WEBAI-SEC-WEAK-HASH
+    message: >-
+      MD5 or SHA-1. Both have practical collisions, so neither proves that a file, a migration or a token is the one that was
+      meant (CWE-328). Use sha256, as the chassis' ledger and the pinned tools do.
+    severity: ERROR
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern: createHash("$ALGORITHM", ...)
+          - pattern: createHmac("$ALGORITHM", ...)
+          - pattern: $CRYPTO.createHash("$ALGORITHM", ...)
+          - pattern: $CRYPTO.createHmac("$ALGORITHM", ...)
+          - pattern: $SUBTLE.digest("$ALGORITHM", ...)
+      - metavariable-regex:
+          metavariable: $ALGORITHM
+          regex: (?i)^(?:md4|md5|sha-?1|ripemd160)$
+    paths:
+      exclude: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: security
+      cwe: "CWE-328"
+      origin: "Codiak"

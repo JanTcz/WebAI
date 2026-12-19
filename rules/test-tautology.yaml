@@ -1,0 +1,46 @@
+rules:
+  - id: WEBAI-TEST-TAUTOLOGY
+    message: >-
+      An assertion that holds whatever the code does: a constant (assert.ok(true)) or a value compared with itself. The test
+      cannot fail. Assert the value the requirement names, on what the code returned.
+    severity: ERROR
+    languages: [typescript, javascript]
+    options:
+      constant_propagation: false
+      symbolic_propagation: false
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: assert.$M($X, $X, ...)
+              - pattern: $T.assert.$M($X, $X, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?:equal|strictEqual|deepEqual|deepStrictEqual|partialDeepStrictEqual)$
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^[^()]*$
+      - patterns:
+          - pattern-either:
+              - pattern: assert.ok($L, ...)
+              - pattern: assert($L, ...)
+              - pattern: $T.assert.ok($L, ...)
+          - metavariable-regex:
+              metavariable: $L
+              regex: ^(?:true|!false|!0|[1-9]\d*|'[^']+'|"[^"]+"|`[^`$]+`|\[\]|\{\})$
+      - pattern: assert.ok($X === $X, ...)
+      - pattern: assert.ok($X == $X, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: expect($X).toBe($X)
+              - pattern: expect($X).toEqual($X)
+              - pattern: expect($X).toStrictEqual($X)
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^[^()]*$
+      - pattern: expect(true).toBeTruthy()
+      - pattern: expect(true).toBeDefined()
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

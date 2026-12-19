@@ -55,7 +55,10 @@ function header(sig, { method, time, date, crc, csize, usize, name, offset }) {
   const v = new DataView(new ArrayBuffer(local ? 30 : 46));
   v.setUint32(0, sig, true);
   let i = 4;
-  if (!local) (v.setUint16(i, 20, true), (i += 2)); // version made by
+  if (!local) {
+    v.setUint16(i, 20, true); // version made by
+    i += 2;
+  }
   for (const [n, bytes] of [[20, 2], [0x0800, 2], [method, 2], [time, 2], [date, 2], [crc, 4], [csize, 4], [usize, 4], [name.length, 2]]) {
     bytes === 2 ? v.setUint16(i, n, true) : v.setUint32(i, n, true);
     i += bytes;

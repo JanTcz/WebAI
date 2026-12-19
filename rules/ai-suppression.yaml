@@ -1,0 +1,12 @@
+rules:
+  - id: WEBAI-AI-SUPPRESSION
+    message: >-
+      A comment that switches a check off (lint, types, coverage, this scanner, mutation). A finding is fixed, or the rule is
+      changed where it is defined, with its tests, by a person; it is never excused at the line. A line the tests cannot reach
+      is removed, not ignored.
+    severity: ERROR
+    languages: [generic]
+    pattern-regex: '\b(?:eslint|oxlint)-(?:disable|enable)\b|\bbiome-ignore\b|@ts-(?:ignore|nocheck)\b|\b(?:c8|v8|istanbul)\s+ignore\b|\bnosemgrep\b|\bnoopengrep\b|(?://|#|/\*|--)\s*nosem\b|\bNOSONAR\b|\b[Ss]tryker\s+disable\b|\bprettier-ignore\b'
+    metadata:
+      group: ai-agent
+      origin: "Codiak"

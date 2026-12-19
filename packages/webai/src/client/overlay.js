@@ -602,7 +602,7 @@ class Overlay {
         this.unsubscribe = null;
       },
     });
-    this.api('GET', '/state').then((s) => this.showState(s)).catch(() => {});
+    this.api('GET', '/state').then((s) => this.showState(s)).catch(() => { /* the event stream reports a lost server */ });
     this.loadHistory();
   }
 
@@ -627,7 +627,7 @@ class Overlay {
       this.scroll(true);
     }
     // What the server accepted, also after an error.
-    this.api('GET', '/state').then((s) => this.showState(s)).catch(() => {});
+    this.api('GET', '/state').then((s) => this.showState(s)).catch(() => { /* the event stream reports a lost server */ });
   }
 
   // ---------- queue ----------
@@ -703,7 +703,7 @@ class Overlay {
   // ---------- versions ----------
 
   loadHistory() {
-    this.api('GET', '/history').then((h) => this.showHistory(h)).catch(() => {});
+    this.api('GET', '/history').then((h) => this.showHistory(h)).catch(() => { /* the event stream reports a lost server */ });
   }
 
   showHistory(h) {
@@ -792,7 +792,7 @@ class Overlay {
     sessionStorage.setItem(STORE_NAV, String(nav));
     this.tab = tab;
     capture.nav = nav;
-    const post = (path, body) => this.api('POST', path, { tab, ...body }).catch(() => {}); // a missed report is not an error to show
+    const post = (path, body) => this.api('POST', path, { tab, ...body }).catch(() => { /* a missed report is not an error to show */ });
     this.post = post;
     const hello = () => post('/page/hello', {
       url: location.href, title: document.title, nav, origin: location.origin,
@@ -1080,7 +1080,9 @@ function installCapture(base) {
     console[level] = function (...args) {
       try {
         cap.add(level, 'console', args.map(formatArg).join(' '), args.find((a) => a instanceof Error)?.stack);
-      } catch {} // capturing must never break the page's own logging
+      } catch {
+        // Capturing must never break the page's own logging.
+      }
       return orig.apply(this, args);
     };
   }

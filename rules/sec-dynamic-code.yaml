@@ -1,0 +1,27 @@
+rules:
+  - id: WEBAI-SEC-DYNAMIC-CODE
+    message: >-
+      Code loaded or run from a value: a dynamic import or require of a computed specifier, or node:vm. Only the config file
+      (config.js) and Astro's own compiler (astro/annotate.js) are loaded that way.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - patterns:
+          - pattern: import($SPEC)
+          - pattern-not: import("...")
+      - patterns:
+          - pattern: require($SPEC)
+          - pattern-not: require("...")
+      - pattern: vm.runInNewContext(...)
+      - pattern: vm.runInContext(...)
+      - pattern: vm.runInThisContext(...)
+      - pattern: vm.compileFunction(...)
+      - pattern: new vm.Script(...)
+      - pattern-regex: from\s+['"](?:node:)?vm['"]
+    paths:
+      include: ["src/**", "packages/webai/src/**", "packages/webai/bin/**", "editor/**"]
+      exclude: ["*.test.ts", "*.test.tsx", "*.test.js", "packages/webai/src/config.js", "packages/webai/src/astro/annotate.js"]
+    metadata:
+      group: security
+      cwe: "CWE-94"
+      origin: "Codiak"

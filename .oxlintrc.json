@@ -1,0 +1,9 @@
+{
+  "plugins": ["unicorn", "import", "node", "promise", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "no-unused-vars": ["error", { "args": "none" }],
+    "no-unused-expressions": ["error", { "allowShortCircuit": true, "allowTernary": true, "allowTaggedTemplates": true }]
+  },
+  "ignorePatterns": ["rules", "playground", "deploy", ".tools"]
+}

@@ -195,5 +195,5 @@ test('mcp: an unexpected failure in a handler is a JSON-RPC internal error, a no
 test('mcp: close() stops serving', async () => {
   const c = client({ root: tmp() });
   c.server.close();
-  await c.server.done;
+  assert.deepEqual(await c.server.done, [], 'no call left open');
 });

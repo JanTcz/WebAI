@@ -1,0 +1,14 @@
+rules:
+  - id: WEBAI-SEC-TLS-OFF
+    message: >-
+      Certificate checking switched off. It makes the call work against a self-signed lab host and leaves every later call
+      open to anyone on the path (CWE-295). Give the client the lab's CA instead (a setting), and never set this in code.
+    severity: ERROR
+    languages: [generic]
+    pattern-regex: rejectUnauthorized['"]?\s*[:=]\s*false|NODE_TLS_REJECT_UNAUTHORIZED|GIT_SSL_NO_VERIFY|http\.sslVerify[=\s]+false|strict-ssl[=\s]+false|\bcurl\b[^\n|;]*\s(?:-k|--insecure)\b|\bwget\b[^\n|;]*--no-check-certificate
+    paths:
+      exclude: ["packages/webai/test/http-proxy.test.js"] # a self-signed server of the test itself
+    metadata:
+      group: security
+      cwe: "CWE-295"
+      origin: "Codiak"

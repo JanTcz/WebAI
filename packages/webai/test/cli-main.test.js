@@ -222,7 +222,7 @@ test('chain(): runs middlewares in order, then done; a middleware can stop it', 
   chain([(q, s, next) => (order.push('a'), next()), (q, s, next) => (order.push('b'), next())], 1, 2, () => order.push('done'));
   assert.deepEqual(order, ['a', 'b', 'done']);
   const stopped = [];
-  chain([(q, s) => stopped.push('only')], 1, 2, () => stopped.push('done'));
+  chain([() => stopped.push('only')], 1, 2, () => stopped.push('done'));
   assert.deepEqual(stopped, ['only']);
   chain([], 1, 2, () => stopped.push('empty'));
   assert.equal(stopped.at(-1), 'empty');
@@ -233,7 +233,8 @@ test('--open: a missing opener is not an error', async () => {
   process.env.PATH = tmp();
   try {
     const running = await main([tmp(), '--port', '0', '--open'], { logger: quiet().logger });
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 50)); // an unhandled spawn error would end the process by now
+    assert.equal(running.server.listening, true);
     running.close();
   } finally {
     process.env.PATH = oldPath;
@@ -249,14 +250,8 @@ test('defaults: current folder as root and the default ports (a taken port is fi
     const upstream = await main(['--target', 'http://127.0.0.1:9', '--port', '0'], { logger });
     assert.ok(fs.existsSync(dir));
     upstream.close();
-    for (const argv of [[]]) {
-      try {
-        const running = await main(argv, { logger });
-        await running.close();
-      } catch (err) {
-        assert.equal(err.code, 'EADDRINUSE');
-      }
-    }
+    const failed = await main([], { logger }).then(async (running) => void (await running.close()), (err) => err);
+    assert.ok(failed === undefined || failed.code === 'EADDRINUSE', String(failed));
   } finally {
     process.chdir(cwd);
   }

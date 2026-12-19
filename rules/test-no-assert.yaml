@@ -1,0 +1,33 @@
+rules:
+  - id: WEBAI-TEST-NO-ASSERT
+    message: >-
+      A test with no assertion (or no body at all, which node:test passes). It runs the code, so the coverage counts the
+      lines, and it fails only if something throws: it proves nothing about the result. Assert what the use case says;
+      a helper that asserts is named assert… or expect….
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $F($NAME, $FN)
+              - pattern: $F($NAME, $OPTIONS, $FN)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:test|it)$
+          - metavariable-regex:
+              metavariable: $FN
+              regex: (?s)^(?:async\s*)?(?:\(|function\b|[\w$]+\s*=>)(?!.*(?:assert|expect|\.plan\()).*$
+      - patterns:
+          - pattern-either:
+              - pattern: $T.test($NAME, $FN)
+              - pattern: $T.test($NAME, $OPTIONS, $FN)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: (?s)^(?:async\s*)?(?:\(|function\b|[\w$]+\s*=>)(?!.*(?:assert|expect|\.plan\()).*$
+      - pattern: test("...")
+      - pattern: it("...")
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

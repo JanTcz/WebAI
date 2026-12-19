@@ -118,7 +118,7 @@ function loadModels(baseUrl, { key, freeOnly } = {}) {
     const list = fetch(`${baseUrl.replace(/\/$/, '')}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => (Array.isArray(data?.data) && data.data.length ? rankModels(data.data, { freeOnly }) : null))
-      .catch(() => null); // no list: the text field stays
+      .catch(() => null /* no list: the text field stays */);
     modelLists.set(baseUrl, { list, value: undefined });
     list.then((value) => (modelLists.get(baseUrl).value = value));
   }
@@ -577,7 +577,7 @@ export class Harness {
   }
 
   setSettings(input) {
-    const next = { ...this.settings, ...(input.browser ?? {}) };
+    const next = { ...this.settings, ...input.browser };
     for (const [k, v] of Object.entries(next)) if (typeof v !== 'string') delete next[k];
     if (!PROVIDERS[next.provider]) next.provider = DEFAULT_PROVIDER;
     // The model and endpoint belong to the provider: a custom URL must not carry the OpenRouter key later.
@@ -881,7 +881,7 @@ export function matchEdit(text, oldText, newText) {
   const at = starts[0];
   const matched = fileLines.slice(at, at + want.length);
   const width = (l) => l.match(/^\s*/)[0].replace(/\t/g, '  ').length;
-  const unit = matched.find((l) => /^\t/.test(l)) ? '\t' : ' ';
+  const unit = matched.find((l) => l.startsWith('\t')) ? '\t' : ' ';
   const pad = (n) => (unit === '\t' ? '\t'.repeat(Math.round(n / 2)) : ' '.repeat(n));
   // How far off the model's indentation is: the most common difference, not
   // counting the first line (models often start old_text mid-line).

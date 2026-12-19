@@ -1,0 +1,29 @@
+rules:
+  - id: WEBAI-TEST-ASSERT-IN-CATCH
+    message: >-
+      The assertions are in a catch, and nothing fails the test when the try block does not throw. If the code stops refusing,
+      the catch never runs and the test is green. Use assert.throws or await assert.rejects with a matcher.
+    severity: ERROR
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($E) { ... assert.$M(...); ... }
+          - pattern: |
+              try { ... } catch ($E) { ... $T.assert.$M(...); ... }
+          - pattern: |
+              try { ... } catch ($E) { ... expect(...).$M(...); ... }
+      - pattern-not: |
+          try { ... assert.fail(...); ... } catch ($E) { ... }
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(?!fail$|ifError$).+$
+      - pattern-not: |
+          try { ... throw $X; ... } catch ($E) { ... }
+      - pattern-not: |
+          try { ... expect.unreachable(...); ... } catch ($E) { ... }
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

@@ -1,0 +1,15 @@
+rules:
+  - id: WEBAI-SEC-WEAK-RANDOM
+    message: >-
+      Math.random in the run time. It is guessable, so never an id, a token or a file name (CWE-338), and it is a second
+      clock: a test cannot fix it. Use crypto.randomUUID or randomBytes, or take the source of randomness as a parameter.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern: Math.random
+    paths:
+      include: ["src/**", "packages/webai/src/**", "packages/webai/bin/**", "editor/**"]
+      exclude: ["*.test.ts", "*.test.tsx", "*.test.js", "packages/webai/src/client/**"]
+    metadata:
+      group: security
+      cwe: "CWE-338"
+      origin: "Codiak"

@@ -1,0 +1,13 @@
+rules:
+  - id: WEBAI-TEST-COMMENTED-OUT
+    message: >-
+      A test or an assertion commented out. It is the quietest way to make a red test green: nothing runs, nothing is
+      reported as skipped. Restore it and fix the code, or delete it and say in the delivery why the use case is gone.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-regex: (?m)^\s*(?://|/\*+|\*)\s*(?:await\s+)?(?:(?:test|it|describe|suite)(?:\.\w+)?\s*\(\s*['"`]|(?:t\.)?assert(?:\.\w+)?\s*\(|expect\s*\()
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

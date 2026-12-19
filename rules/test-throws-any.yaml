@@ -1,0 +1,25 @@
+rules:
+  - id: WEBAI-TEST-THROWS-ANY
+    message: >-
+      assert.throws / assert.rejects with no matcher (or only Error, or a string, which is a message and not a matcher). Any
+      error passes it: a ReferenceError from a typo in the test is "the refusal". Name the error: a class, a pattern on its
+      message, or an object with its code.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: assert.throws($F)
+      - pattern: assert.rejects($P)
+      - pattern: $T.assert.throws($F)
+      - pattern: $T.assert.rejects($P)
+      - pattern: assert.throws($F, Error)
+      - pattern: assert.rejects($P, Error)
+      - pattern: assert.throws($F, "...")
+      - pattern: assert.rejects($P, "...")
+      - pattern: expect($F).toThrow()
+      - pattern: expect($F).toThrowError()
+      - pattern: expect($P).rejects.toThrow()
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

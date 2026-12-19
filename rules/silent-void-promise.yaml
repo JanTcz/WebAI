@@ -1,0 +1,12 @@
+rules:
+  - id: WEBAI-SILENT-VOID-PROMISE
+    message: >-
+      void in front of a call: its result is thrown away, and when that is a promise, the rejection with it. (The lint's own help for a floating
+      promise suggests exactly this; it turns the finding off, not the fault.) Await it, or end it with a .catch that logs
+      or refuses.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern: void $F(...)
+    metadata:
+      group: correctness
+      origin: "Codiak"

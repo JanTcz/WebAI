@@ -49,7 +49,7 @@ export async function startSidecar(port, options = {}) {
       const base = `http://127.0.0.1:${port}${BASE}`;
       const theirs = await fetch(`${base}/sidecar`, { signal: AbortSignal.timeout(2000) })
         .then((r) => r.json())
-        .catch(() => null);
+        .catch(() => null /* another program: the error says so */);
       if (theirs?.root === w.rootId) return resolve({ base, server: null, webai: null });
       reject(new Error(`[webai] Port ${port} is taken (${theirs ? 'webai of another project' : 'another program'}). Choose another: withWebai(config, { port }).`));
     });

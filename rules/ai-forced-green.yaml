@@ -1,0 +1,16 @@
+rules:
+  - id: WEBAI-AI-FORCED-GREEN
+    message: >-
+      A script made to succeed whatever happens (|| true, || :, || exit 0, set +e, --no-verify, --passWithNoTests,
+      --test-force-exit, continue-on-error). A check that cannot fail checks nothing. Let the command fail; if a failure is
+      expected, test for exactly that failure.
+    severity: ERROR
+    languages: [generic]
+    pattern-regex: '(?m)^(?!\s*(?:#|//))[^\n]*?(?:\|\|\s*(?:true\b|:(?:\s|$|;|"|\x27)|exit\s+0\b)|\bset\s+\+e\b|--no-verify\b|--passWithNoTests\b|--test-force-exit\b|continue-on-error:\s*true\b|\bignore_errors:\s*(?:true|yes)\b)'
+    paths:
+      include: ["*.sh", "package.json", "hooks/**", "Dockerfile", "*.yaml", "*.yml", "*.toml", "Makefile", "*.tpl"]
+      # The agents' prompts are prose.
+      exclude: ["agents/**"]
+    metadata:
+      group: ai-agent
+      origin: "Codiak"

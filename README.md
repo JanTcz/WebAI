@@ -205,6 +205,9 @@ Shift+click an element and ask your agent about it ("why is this not centered?",
 npm install --prefix examples/astro
 npm run dev          # http://localhost:4321, Shift+click an element
 npm test             # the core with 100% coverage, the editor, the Astro example's build
+npm run lint         # oxlint
+npm run rules        # our own code rules (rules/) with Opengrep, downloaded to .tools/
+npm run hooks        # once: a commit with a key or token in it is refused (gitleaks)
 ```
 
 `examples/` also has `vite-react`, `next` and `static` (`npm install && npm run dev` in each).

@@ -1,0 +1,26 @@
+rules:
+  - id: WEBAI-SILENT-PROMISE-CATCH
+    message: >-
+      A rejection caught and dropped (.catch with a handler that does nothing). The work failed and nothing knows. Handle it:
+      log it with what was being done, turn it into a refusal, or let it reject.
+      When nobody needs to know, say why in a comment: .catch(() => { /* why */ }).
+    severity: ERROR
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern: $P.catch(() => {})
+          - pattern: $P.catch(($E) => {})
+          - pattern: $P.catch(() => undefined)
+          - pattern: $P.catch(($E) => undefined)
+          - pattern: $P.catch(() => null)
+          - pattern: $P.catch(($E) => null)
+          - pattern: $P.catch(() => void 0)
+          - pattern: $P.catch(function () {})
+          - pattern: $P.catch(function ($E) {})
+          - pattern: $P.then($F, () => {})
+          - pattern: $P.then($F, ($E) => {})
+          - pattern: $P.catch(noop)
+      - pattern-not-regex: '\.catch\(\s*\(?\w*\)?\s*=>\s*(?:\{|null|undefined)\s*/\*'
+    metadata:
+      group: correctness
+      origin: "Codiak"

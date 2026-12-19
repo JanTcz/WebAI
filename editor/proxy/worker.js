@@ -27,7 +27,7 @@ export default {
     const origin = request.headers.get('Origin') ?? '';
     const cors = corsHeaders(origin, cfg);
     if (request.method === 'OPTIONS') return new Response(null, { status: cors ? 204 : 403, headers: cors ?? {} });
-    const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(cors ?? {}) } });
+    const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...cors } });
 
     const { pathname } = new URL(request.url);
     if (pathname === '/health') return json(200, { ok: true, model: cfg.MODEL });

@@ -11,18 +11,16 @@ import { DEFAULT_PORT, startSidecar, withWebai } from '../src/next/index.js';
 const KEY = Symbol.for('@jantcz/webai/next');
 const DEV = 'phase-development-server';
 
-let opened = [];
 afterEach(async () => {
   mock.restoreAll();
   const cached = globalThis[KEY];
   delete globalThis[KEY];
-  const v = cached ? await cached.catch(() => null) : null;
+  const v = cached ? await cached.catch(() => null /* a failed start is what some tests check */) : null;
   if (v) {
     v.webai.dispose();
     v.server.closeAllConnections();
     v.server.close();
   }
-  opened = [];
 });
 
 const log = () => mock.method(console, 'log', () => {});

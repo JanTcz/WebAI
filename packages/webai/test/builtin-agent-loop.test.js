@@ -58,7 +58,7 @@ const std = (extra = []) => ['--session', 'sess 1!', '--base-url', `${base}/`, '
 
 async function withFakeOpenverse(handler, fn) {
   const real = globalThis.fetch;
-  globalThis.fetch = (url, ...rest) => (String(url).startsWith('https://api.openverse.org/') ? handler(String(url)) : real(url, ...rest));
+  globalThis.fetch = (url, ...rest) => (new URL(url).host === 'api.openverse.org' ? handler(String(url)) : real(url, ...rest));
   try {
     return await fn();
   } finally {

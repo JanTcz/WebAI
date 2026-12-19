@@ -4,6 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { callTool } from './mcp/tools.js';
 import { PageHub } from './pages.js';
+import { sameSecret } from './secret.js';
 
 export const BASE = '/__webai';
 export const BRIDGE_TOKEN_FILE = 'bridge-token';
@@ -87,7 +88,7 @@ export function createBridgeHandler(session, token, describe) {
     // No token: the dev server only reports to the terminal what the bridge offers.
     if (route === '/health' && req.method === 'GET') return json(res, 200, { agents: describe() });
     // Browsers send Origin, the dev server doesn't: no direct access from web pages.
-    if (req.headers.origin || req.headers['x-webai-token'] !== token) return json(res, 403, { error: 'forbidden' });
+    if (req.headers.origin || !sameSecret(req.headers['x-webai-token'], token)) return json(res, 403, { error: 'forbidden' });
     return api(req, res, route);
   };
 }
@@ -167,12 +168,12 @@ export function routeOf(req) {
 function toolAllowed(req, token) {
   return !!token && isLoopback(req.socket.remoteAddress)
     && !req.headers.origin && !req.headers['sec-fetch-site']
-    && req.headers['x-webai-token'] === token;
+    && sameSecret(req.headers['x-webai-token'], token);
 }
 
 export function browserAllowed(req, token, opts) {
   const url = new URL(req.url, 'http://localhost');
-  return pageAllowed(req, opts) && (req.headers['x-webai-token'] ?? url.searchParams.get('token')) === token;
+  return pageAllowed(req, opts) && sameSecret(req.headers['x-webai-token'] ?? url.searchParams.get('token'), token);
 }
 
 /**

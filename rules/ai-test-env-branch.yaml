@@ -1,0 +1,16 @@
+rules:
+  - id: WEBAI-AI-TEST-ENV-BRANCH
+    message: >-
+      The run time asks whether it is under test (NODE_ENV === 'test', NODE_TEST_CONTEXT, VITEST…). Then the tests exercise a
+      branch that production never takes, and the real branch has no test. Inject what differs (the clock, the store, the
+      client) and run the same code in both.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-regex: '\benv\s*(?:\.\s*|\[\s*[''"])(?:NODE_TEST_CONTEXT|JEST_WORKER_ID|VITEST(?:_WORKER_ID|_POOL_ID)?)\b|\bimport\.meta\.vitest\b|NODE_ENV[''"\]]*\s*[!=]==?\s*[''"]test[''"]|[''"]test[''"]\s*[!=]==?\s*process\.env|\.MODE\s*[!=]==?\s*[''"]test[''"]'
+    # vite.js: the plugin stays out of its users' Vitest runs, on purpose.
+    paths:
+      include: ["src/**", "packages/webai/src/**", "packages/webai/bin/**", "editor/**"]
+      exclude: ["*.test.ts", "*.test.tsx", "*.test.js", "packages/webai/src/vite.js"]
+    metadata:
+      group: ai-agent
+      origin: "Codiak"

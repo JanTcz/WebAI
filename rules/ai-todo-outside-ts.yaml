@@ -1,0 +1,14 @@
+rules:
+  - id: WEBAI-AI-TODO-OUTSIDE-TS
+    message: >-
+      A TODO, FIXME, XXX or HACK left in a file that oxlint does not read (SQL, shell, JSON, CSS, HTML, the image and the
+      chart). Do it, or put it where work is tracked (a ticket, docs/design/ideas.md).
+    severity: ERROR
+    languages: [generic]
+    pattern-regex: '\b(?:TODO|FIXME|XXX|HACK)\b'
+    paths:
+      include: ["*.sql", "*.sh", "*.json", "*.css", "*.html", "*.yaml", "*.yml", "*.toml", "*.tpl", "Dockerfile", "hooks/**"]
+      exclude: ["package-lock.json"]
+    metadata:
+      group: ai-agent
+      origin: "Codiak"

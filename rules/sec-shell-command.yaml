@@ -1,0 +1,47 @@
+rules:
+  - id: WEBAI-SEC-SHELL-COMMAND
+    message: >-
+      A shell command line built from values, or a child started through a shell. A branch name, a ticket title or a path with
+      a quote or a ; in it becomes a command (CWE-78). Use execFile or spawn with the arguments as an array and no shell.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: exec(`...${$X}...`, ...)
+      - pattern: execSync(`...${$X}...`, ...)
+      - pattern: exec($A + $B, ...)
+      - pattern: execSync($A + $B, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.exec(`...${$X}...`, ...)
+              - pattern: $CP.execSync(`...${$X}...`, ...)
+              - pattern: $CP.exec($A + $B, ...)
+              - pattern: $CP.execSync($A + $B, ...)
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(?:child_process|childProcess|child|cp)$
+      - patterns:
+          - pattern-either:
+              - pattern: spawn(..., $OPTIONS)
+              - pattern: spawnSync(..., $OPTIONS)
+              - pattern: execFile(..., $OPTIONS)
+              - pattern: execFileSync(..., $OPTIONS)
+              - pattern: $CP.spawn(..., $OPTIONS)
+              - pattern: $CP.spawnSync(..., $OPTIONS)
+          - metavariable-regex:
+              metavariable: $OPTIONS
+              regex: (?s)^\{.*\bshell\s*:\s*(?:true|['"`]).*\}$
+      - patterns:
+          - pattern-either:
+              - pattern: spawn("$SHELL", ["-c", `...${$X}...`, ...], ...)
+              - pattern: spawnSync("$SHELL", ["-c", `...${$X}...`, ...], ...)
+              - pattern: execFile("$SHELL", ["-c", `...${$X}...`, ...], ...)
+              - pattern: execFileSync("$SHELL", ["-c", `...${$X}...`, ...], ...)
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: ^(?:/bin/|/usr/bin/)?(?:sh|bash|zsh|dash)$
+    paths:
+      exclude: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: security
+      cwe: "CWE-78"
+      origin: "Codiak"

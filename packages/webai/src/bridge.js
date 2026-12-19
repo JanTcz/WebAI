@@ -5,6 +5,7 @@ import path from 'node:path';
 import { resolveAgents } from './agents/index.js';
 import { CONFIG_FILE, consoleLogger, loadConfig } from './config.js';
 import { BRIDGE_TOKEN_FILE, createBridgeHandler } from './server.js';
+import { sameSecret } from './secret.js';
 import { AgentSession, describeAgents } from './session.js';
 
 export const DEFAULT_PORT = 4400;
@@ -54,8 +55,10 @@ export async function startBridge({ root, port = DEFAULT_PORT, host = '127.0.0.1
     session.dispose();
     try {
       // Only if the token is still ours (another bridge may have overwritten it meanwhile).
-      if (fs.readFileSync(tokenFile, 'utf8').trim() === token) fs.rmSync(tokenFile);
-    } catch {}
+      if (sameSecret(fs.readFileSync(tokenFile, 'utf8').trim(), token)) fs.rmSync(tokenFile);
+    } catch {
+      // The file is gone already: nothing to clean up.
+    }
     server.close();
     server.closeAllConnections();
   };

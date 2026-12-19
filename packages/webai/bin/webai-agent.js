@@ -146,7 +146,7 @@ export function matchEdit(text, oldText, newText) {
   if (starts.length !== 1) return { count: starts.length };
   const matched = fileLines.slice(starts[0], starts[0] + want.length);
   const width = (l) => l.match(/^\s*/)[0].replace(/\t/g, '  ').length;
-  const unit = matched.find((l) => /^\t/.test(l)) ? '\t' : ' ';
+  const unit = matched.find((l) => l.startsWith('\t')) ? '\t' : ' ';
   const pad = (n) => (unit === '\t' ? '\t'.repeat(Math.round(n / 2)) : ' '.repeat(n));
   const diffs = (oldLines.length > 1 ? oldLines.slice(1) : oldLines).map((l, j) => width(matched[j + (oldLines.length > 1)]) - width(l));
   const shift = diffs.sort((x, y) => diffs.filter((d) => d === y).length - diffs.filter((d) => d === x).length)[0];
@@ -263,7 +263,7 @@ async function execute(call) {
         if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.rel)) return fail('Use a path like public/images/name.jpg.');
         let data;
         for (const url of [image.url, image.thumbnail]) {
-          const res = await fetch(url).catch(() => null);
+          const res = await fetch(url).catch(() => null /* try the next URL */);
           const buf = res?.ok ? Buffer.from(await res.arrayBuffer()) : null;
           if (buf && buf.length <= MAX_IMAGE_BYTES) {
             data = buf;

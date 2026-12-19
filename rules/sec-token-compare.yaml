@@ -1,0 +1,28 @@
+rules:
+  - id: WEBAI-SEC-TOKEN-COMPARE
+    message: >-
+      A secret compared with ===. The comparison stops at the first differing character, so its time tells how much of a
+      guess is right (CWE-208). Compare digests of equal length with crypto.timingSafeEqual.
+    severity: ERROR
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern: $SECRET === $OTHER
+          - pattern: $SECRET !== $OTHER
+          - pattern: $SECRET == $OTHER
+          - pattern: $SECRET != $OTHER
+          - pattern: $OTHER === $SECRET
+          - pattern: $OTHER !== $SECRET
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: ^(?:[\w$.?!\[\]'"]*[.?!\]])?(?:[a-z][A-Za-z0-9]*(?:Token|Secret|Password|Signature|Hmac|Digest|ApiKey)|token|secret|password|passwd|signature|hmac|digest|apiKey)$
+      - metavariable-regex:
+          metavariable: $OTHER
+          regex: ^(?!(?:undefined|null|true|false|''|""|``|-?\d+)$)(?!typeof\b)(?!['"`]).+$
+    paths:
+      include: ["src/server/**", "packages/webai/src/**", "packages/webai/bin/**", "editor/proxy/**"]
+      exclude: ["*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: security
+      cwe: "CWE-208"
+      origin: "Codiak"

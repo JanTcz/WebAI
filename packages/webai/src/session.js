@@ -135,7 +135,9 @@ export class AgentSession {
         const ev = JSON.parse(line);
         this.events.push(ev);
         this.seq = Math.max(this.seq, ev.seq);
-      } catch {} // truncated line after a crash: skip it, the rest of the history is valid
+      } catch {
+        // Truncated line after a crash: skip it, the rest of the history is valid.
+      }
     }
     // A question left over from a previous run can't be answered any more.
     const answered = new Set(this.events.filter((e) => e.type === 'permission-answer').map((e) => e.id));
@@ -564,7 +566,9 @@ function killGroup(proc, sig, { sync = false } = {}) {
   try {
     // Negative PID = the whole process group (spawn with detached).
     process.kill(process.platform === 'win32' ? proc.pid : -proc.pid, sig);
-  } catch {}
+  } catch {
+    // It has exited already.
+  }
   // Agent in a container: killing the `docker compose run` client doesn't stop the container.
   if (proc.cleanup && !proc.cleaned) {
     proc.cleaned = true;

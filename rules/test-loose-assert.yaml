@@ -1,0 +1,15 @@
+rules:
+  - id: WEBAI-TEST-LOOSE-ASSERT
+    message: >-
+      node:assert in its legacy mode. There equal, notEqual, deepEqual and notDeepEqual compare with ==: equal('1', 1) and
+      deepEqual([1], ['1']) pass. Import from 'node:assert/strict'.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern-regex: from\s+['"](?:node:)?assert['"]
+      - pattern: require("node:assert")
+      - pattern: require("assert")
+      - pattern: import("node:assert")
+    metadata:
+      group: tests
+      origin: "Codiak"

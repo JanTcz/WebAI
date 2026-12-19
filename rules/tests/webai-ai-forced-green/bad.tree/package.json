@@ -1,0 +1,7 @@
+{
+  "name": "webai",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p . || true",
+    "test:web": "vitest run --passWithNoTests"
+  }
+}

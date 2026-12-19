@@ -1,0 +1,22 @@
+rules:
+  - id: WEBAI-TEST-SNAPSHOT
+    message: >-
+      A snapshot assertion. The expected value is whatever the code produced when the snapshot was last written, and one flag
+      rewrites it (--test-update-snapshots, vitest -u): a bug becomes the expectation. A contract is written first, from the
+      use case: assert the fields that matter, by hand.
+    severity: WARNING
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: $T.assert.snapshot(...)
+      - pattern: $T.assert.fileSnapshot(...)
+      - pattern: assert.snapshot(...)
+      - pattern: $E.toMatchSnapshot(...)
+      - pattern: $E.toMatchInlineSnapshot(...)
+      - pattern: $E.toMatchFileSnapshot(...)
+      - pattern: $E.toThrowErrorMatchingSnapshot(...)
+      - pattern: $E.toThrowErrorMatchingInlineSnapshot(...)
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

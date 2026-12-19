@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { sameSecret } from '../secret.js';
 import { BRIDGE_TOKEN_FILE } from '../server.js';
 
 export const MCP_ENDPOINT_FILE = 'mcp.json';
@@ -32,8 +33,10 @@ export function writeEndpoint(dir, { url, token }) {
 export function removeEndpoint(dir, token) {
   const file = path.join(dir, MCP_ENDPOINT_FILE);
   try {
-    if (JSON.parse(fs.readFileSync(file, 'utf8')).token === token) fs.rmSync(file);
-  } catch {}
+    if (sameSecret(JSON.parse(fs.readFileSync(file, 'utf8')).token, token)) fs.rmSync(file);
+  } catch {
+    // Gone or not ours: nothing to clean up.
+  }
 }
 
 /** In a monorepo the dev server runs in a subfolder (`web/`): the newest endpoint file one level down. */

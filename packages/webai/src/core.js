@@ -131,7 +131,7 @@ export function createWebai(options = {}) {
       }
       const state = await fetch(new URL(`${BASE}/health`, bridge), { signal: AbortSignal.timeout(1500) })
         .then((r) => r.json())
-        .catch(() => null);
+        .catch(() => null /* not running: the message says so */);
       return `AI overlay active: ${how} on a page element. Agents via bridge ${bridge}`
         + (state ? `: ${state.agents}.` : ', which is not running yet (on the host: npx @jantcz/webai bridge).');
     },

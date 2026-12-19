@@ -153,7 +153,7 @@ test('session: detect probes the CLIs and falls back to an available agent', asy
 
 test('session: version() tolerates a failing history, restoreVersion announces', async () => {
   const warned = [];
-  const { s, root } = make({ a: agent('a') }, { logger: { warn: (m) => warned.push(m) } });
+  const { s } = make({ a: agent('a') }, { logger: { warn: (m) => warned.push(m) } });
   s.history.snapshot = () => { throw new Error('disk'); };
   s.version('x');
   assert.deepEqual(warned, ['webai: version history: disk']);

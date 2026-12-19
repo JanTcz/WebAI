@@ -1,0 +1,18 @@
+rules:
+  - id: WEBAI-SILENT-CATCH-EMPTY
+    message: >-
+      An empty catch: the failure is gone and the code goes on as if it had worked. Silence is never success: rethrow with the
+      cause, return a refusal the caller must handle, or log it with what was being done. When there is really
+      nothing to do, say why in a comment inside the braces.
+    severity: ERROR
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern: try { ... } catch ($E) { }
+          - pattern: try { ... } catch { }
+          - pattern: try { ... } catch ($E) { } finally { ... }
+          - pattern: try { ... } catch { } finally { ... }
+      - pattern-not-regex: 'catch\s*(?:\([^)]*\)\s*)?\{\s*(?://|/\*)'
+    metadata:
+      group: correctness
+      origin: "Codiak"

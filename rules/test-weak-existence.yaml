@@ -1,0 +1,23 @@
+rules:
+  - id: WEBAI-TEST-WEAK-EXISTENCE
+    message: >-
+      An assertion that only says something is there (defined, truthy, an array, non-empty) or that nothing was thrown. Almost any result passes it, a wrong one too. Assert the value. (This is also what a strict assertion looks
+      like after it was weakened to get green.)
+    severity: WARNING
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: assert.ok($X.length > 0, ...)
+      - pattern: assert.ok($X.length, ...)
+      - pattern: assert.ok(Array.isArray($X), ...)
+      - pattern: assert.doesNotThrow(...)
+      - pattern: assert.doesNotReject(...)
+      - pattern: expect($X).toBeDefined()
+      - pattern: expect($X).toBeTruthy()
+      - pattern: expect($X).not.toBeNull()
+      - pattern: expect($X).not.toBeUndefined()
+      - pattern: expect($X).not.toThrow()
+    paths:
+      include: ["test/**", "*.test.ts", "*.test.tsx", "*.test.js"]
+    metadata:
+      group: tests
+      origin: "Codiak"

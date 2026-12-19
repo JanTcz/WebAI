@@ -9,3 +9,4 @@ dist/
 
 # Local, not part of the project
 /deploy/
+.tools/

@@ -1,0 +1,13 @@
+rules:
+  - id: WEBAI-AI-PLACEHOLDER
+    message: >-
+      A placeholder left where the work should be: an elided body, a deferral ("for now", "in a real implementation") or an
+      error that says "not implemented". Write the whole thing, or leave it out and say in the delivery what is not done.
+    severity: ERROR
+    languages: [generic]
+    pattern-either:
+      - pattern-regex: '(?im)(?://|/\*|^\s*\*|#|--\s)[^\n]*?(?:\brest of (?:the |this )?(?:code|file|function|method|class|implementation|logic)\b|\b(?:existing|previous|other|remaining) (?:code|methods|functions|logic|implementation|imports) (?:here|unchanged|as before|as is|remains?|stays?|omitted)\b|\bremains? (?:the same|unchanged)\b|\.\.\.\s*(?:existing|rest|unchanged|same as)\b|\bin a real (?:implementation|application|app|system|world|scenario|project)\b|\bin production,? (?:this|you|we|it) (?:would|should|will)\b|\bfor now(?:,|\s+(?:we|just|this|it|use|return|skip|assume|ignore|hard-?coded?|keep|only)\b|\s*[.)*/ ]*$)|\bfor (?:brevity|simplicity|demonstration|demo purposes)\b|\bplaceholder (?:implementation|value|data|logic|for|until)\b|\bnot (?:yet )?implemented\b|\bimplement(?:ation)? (?:this |goes |me )?(?:here|later)\b|\byour (?:code|logic|implementation) (?:goes )?here\b|\bsimplified (?:version|implementation)\b|\btemporary (?:fix|hack|workaround|solution)\b|\bquick (?:fix|hack)\b|\bshould work\b|\bhopefully\b|\b(?:stub|mock|dummy|fake) implementation\b|\badd (?:proper |real |more )?error handling\b)'
+      - pattern-regex: '(?i)new\s+\w*Error\(\s*[''"`][^''"`\n]*\b(?:not (?:yet )?implemented|unimplemented|to ?do)\b'
+    metadata:
+      group: ai-agent
+      origin: "Codiak"
