@@ -54,6 +54,8 @@ Gemini CLI, OpenCode, Pi, any command of your own, or the built-in agent
   (from Astro's own compiler), React on Vite and static HTML get
   `file:line:column`; elsewhere the agent finds the element by its selector,
   text and HTML.
+- **Keep typing while it works:** further messages wait in a queue, or go into the
+  running turn; what the agent may do without asking is switched next to the field.
 - **Version history:** ◀ ▶ in the panel step back and forward through every
   answer's changes, without touching your git repository.
 
@@ -418,6 +420,7 @@ The conversation is kept in `.webai/agent/<session>.json`.
   mid-conversation works, but the next message costs more, once:
   the new model writes the whole context into its cache again (measured: a
   follow-up on Haiku ~$0.001, the first one after switching to Sonnet ~$0.31).
+- **Permissions:** the same choice as under the message field.
 - **Element picking:** Shift+click, Alt+click, right click, or ◎ in the panel's
   header (on phones and tablets the way to pick: the next tap selects instead of
   following the link). **Panel:** left/right.
@@ -484,9 +487,22 @@ The WebAI Editor keeps its versions in the browser's storage.
 agent's answer. The panel reopens from `sessionStorage` and catches up on what
 the agent did meanwhile via SSE.
 
+**Queue.** A message sent while the agent works waits above the field, with the
+element picked at that moment, and starts when the agent is free; each gets its own
+version. Waiting messages can be edited (✎), deleted (×) or sent at once (↑: with
+Claude Code into the running turn, others take it only when idle). Stop or a failed
+turn pauses the queue until "Continue", so the next message doesn't build on a
+half-finished change. It is kept on the server (`.webai/queue.json`): a page reload
+doesn't touch it, after a dev server restart it waits for "Continue".
+
 **Permissions.** Claude runs in `acceptEdits`: it may edit files. Anything else
 (Bash, MCP tools) asks in the panel with Allow / Deny, and the turn waits for the
-answer; `claude.allowedTools` lists what is allowed without asking. With
+answer. "Allow in this conversation" accepts the rule Claude Code suggests (hover to
+see it) until "New"; `claude.allowedTools` lists what is always allowed. The select under the
+message field switches between "Allow edits", "Ask for everything" and "Plan only"
+(you approve the plan, then it is carried out), with Claude even during a turn. It
+never offers a mode looser than `claude.permissionMode`. Codex can be switched to a
+read-only sandbox there, from the next message. With
 `claude.interactive: false` (the bridge default) such calls are denied and Bash
 isn't offered unless allowed in `allowedTools`. Codex runs with `--sandbox workspace-write`
 and doesn't ask before commands (they run inside its sandbox, which can read files

@@ -42,6 +42,72 @@ test('claude: a permission request becomes an event, the answer is a control_res
   assert.equal(JSON.parse(a.answer({ requestId: 'R1', input: {} }, false)).response.response.behavior, 'deny');
 });
 
+test('claude: suggested rules are offered, allowed for the session and passed to the next message', () => {
+  const a = claudeAgent({ allowedTools: ['Read'] });
+  const [ev] = a.parse({
+    type: 'control_request',
+    request_id: 'R',
+    request: {
+      subtype: 'can_use_tool',
+      tool_name: 'Bash',
+      input: { command: 'npm test' },
+      permission_suggestions: [
+        { type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'npm test *' }, { toolName: 'mcp__x__y' }] },
+        { type: 'setMode', mode: 'acceptEdits' },
+      ],
+    },
+  }, { root: '/p' });
+  assert.deepEqual(ev.rules, ['Bash(npm test *)', 'mcp__x__y']);
+  const { response } = JSON.parse(a.answer({ requestId: 'R', name: 'Bash', input: {}, rules: ev.rules }, true)).response;
+  assert.deepEqual(response.updatedPermissions, [
+    { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test *' }, { toolName: 'mcp__x__y' }], behavior: 'allow', destination: 'session' },
+  ]);
+  const { args } = a.command({ sessionId: 'x', resume: true, systemPrompt: 's', rules: ev.rules });
+  const at = args.indexOf('--allowedTools');
+  assert.deepEqual(args.slice(at + 1, at + 4), ['Read', 'Bash(npm test *)', 'mcp__x__y']);
+});
+
+test('claude: an approved plan may be carried out, unless the config allows only plans', () => {
+  const request = { type: 'control_request', request_id: 'P', request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: '# Plan' } } };
+  const a = claudeAgent();
+  const [ev] = a.parse(request, { root: '/p' });
+  assert.deepEqual([ev.plan, ev.summary], ['# Plan', '']);
+  const updates = (agent) => JSON.parse(agent.answer({ requestId: 'P', name: 'ExitPlanMode', input: {} }, true)).response.response.updatedPermissions;
+  assert.deepEqual(updates(a), [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
+  assert.equal(updates(claudeAgent({ permissionMode: 'plan' })), undefined);
+});
+
+test('claude: the panel offers no permission mode looser than the config', () => {
+  const offered = (opts) => claudeAgent(opts).settings.permission.map((m) => m.value || 'DEFAULT');
+  assert.deepEqual(offered(), ['DEFAULT', 'plan', 'default']);
+  assert.deepEqual(offered({ permissionMode: 'manual' }), ['DEFAULT', 'plan']);
+  assert.deepEqual(offered({ permissionMode: 'plan' }), ['DEFAULT']);
+  assert.deepEqual(offered({ permissionMode: 'dontAsk' }), ['DEFAULT', 'plan']);
+  assert.deepEqual(offered({ permissionMode: 'bypassPermissions' }), ['DEFAULT', 'plan', 'default', 'acceptEdits']);
+  assert.deepEqual(offered({ interactive: false }), ['DEFAULT', 'plan']);
+});
+
+test('claude: the permission mode goes to the command line and, during a turn, to stdin', () => {
+  const a = claudeAgent();
+  const { args } = a.command({ sessionId: 'x', resume: false, systemPrompt: 's', settings: { permission: 'plan' } });
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'plan');
+  assert.deepEqual(JSON.parse(a.setMode('plan')).request, { subtype: 'set_permission_mode', mode: 'plan' });
+  assert.equal(JSON.parse(a.setMode('')).request.mode, 'acceptEdits');
+  assert.deepEqual(a.parse({ type: 'control_response', response: { subtype: 'success' } }, {}), []);
+  assert.match(a.parse({ type: 'control_response', response: { subtype: 'error', error: 'no' } }, {})[0].text, /not changed: no/);
+  assert.deepEqual(a.parse({ type: 'user', isReplay: true, message: { content: 'hi' } }, {}), [{ type: 'ack' }]);
+});
+
+test('codex: the panel can only tighten the sandbox', () => {
+  const sandbox = (opts, settings) => {
+    const { args } = codexAgent(opts).command({ sessionId: null, resume: false, systemPrompt: 's', settings });
+    return args[args.indexOf('--sandbox') + 1];
+  };
+  assert.equal(sandbox({}, { permission: 'read-only' }), 'read-only');
+  assert.equal(sandbox({}, {}), 'workspace-write');
+  assert.equal(codexAgent({ sandbox: 'read-only' }).settings.permission, undefined);
+});
+
 test('codex: first message without an ID, later ones via exec resume', () => {
   const a = codexAgent();
   assert.deepEqual(a.command({ sessionId: null, resume: false, systemPrompt: 'x' }).args.slice(0, 2), ['exec', '--json']);

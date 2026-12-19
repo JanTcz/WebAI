@@ -105,17 +105,23 @@ function createApi(session) {
       if (req.method === 'POST' && route === '/send') {
         const body = await readJson(req);
         if (typeof body.message !== 'string' || !body.message.trim()) return json(res, 400, { error: 'Empty message.' });
-        if (session.busy) return json(res, 409, { error: 'The agent is still working on the previous message.' });
-        session.send(body);
-        return json(res, 202, { ok: true });
+        return json(res, 202, { ok: true, queued: session.send(body) });
+      }
+      if (req.method === 'POST' && route === '/queue') {
+        const { action, id } = await readJson(req);
+        if (action === 'resume') session.queue.resume();
+        else if (action === 'remove') return json(res, 200, { item: session.unqueue(id) });
+        else if (action === 'now') session.sendNow(id);
+        else return json(res, 400, { error: 'action is resume, remove or now.' });
+        return json(res, 200, { ok: true });
       }
       if (req.method === 'POST' && route === '/settings') {
         return json(res, 200, { settings: session.setSettings(await readJson(req)) });
       }
       if (req.method === 'POST' && route === '/permission') {
-        const { id, allow } = await readJson(req);
+        const { id, allow, always } = await readJson(req);
         if (typeof id !== 'string' || typeof allow !== 'boolean') return json(res, 400, { error: 'id is the request, allow is true or false.' });
-        session.answerPermission(id, allow);
+        session.answerPermission(id, allow, always === true);
         return json(res, 200, { ok: true });
       }
       // What the overlay reports about its page, and its answers to MCP tool commands (see pages.js).
@@ -237,7 +243,7 @@ function events(req, res, session, since, tab) {
   });
   const write = (ev) => res.write(`id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`);
   for (const ev of session.events) if (ev.seq > since) write(ev);
-  res.write(`event: ready\ndata: ${JSON.stringify({ busy: session.busy })}\n\n`);
+  res.write(`event: ready\ndata: ${JSON.stringify({ busy: session.busy, queue: session.queue.view() })}\n\n`);
   const unsubscribe = session.subscribe(write);
   // The same stream carries the commands MCP tools send to this page, so a tab holds one connection.
   const detach = PageHub.validId(tab)

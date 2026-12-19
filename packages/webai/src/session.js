@@ -5,6 +5,7 @@ import path from 'node:path';
 import { History } from './history.js';
 import { PageHub } from './pages.js';
 import { buildPrompt } from './prompt.js';
+import { MessageQueue } from './queue.js';
 
 const MAX_EVENTS = 1000;
 
@@ -56,6 +57,16 @@ export class AgentSession {
     process.on('exit', this.onExit);
     this.load();
     this.history = new History(root, this.dir);
+    const waiting = this.read('queue.json');
+    this.queue = new MessageQueue({
+      items: Array.isArray(waiting) ? waiting : [],
+      free: () => !this.busy && !this.exiting && !this.disposed,
+      start: (item) => this.startNext(item),
+      onChange: (queue) => {
+        this.write('queue.json', queue.items);
+        this.emit({ type: 'queue', ...queue.view() });
+      },
+    });
   }
 
   /** A version of the files; tells the panels when there is a new one. */
@@ -97,17 +108,19 @@ export class AgentSession {
     return { sessionId: this.agent.presetSessionId ? randomUUID() : null, started: false, totalCostUsd: 0 };
   }
 
+  /** A state file, `null` when it is missing or broken. */
+  read(file) {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.dir, file), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
   load() {
-    const read = (file) => {
-      try {
-        return JSON.parse(fs.readFileSync(path.join(this.dir, file), 'utf8'));
-      } catch {
-        return null;
-      }
-    };
-    const settings = read('settings.json');
+    const settings = this.read('settings.json');
     if (settings) this.settings = this.sanitize(settings);
-    const saved = read('session.json');
+    const saved = this.read('session.json');
     if (saved?.sessions) this.state = saved;
 
     const file = path.join(this.dir, 'transcript.jsonl');
@@ -156,16 +169,18 @@ export class AgentSession {
     this.write('session.json', this.state);
   }
 
-  /** Text deltas only stream to clients; the history gets the finished block. */
+  /** Text deltas and the queue only stream to clients; the history gets finished blocks and sent messages. */
   emit(ev) {
     ev = { ...ev, seq: ++this.seq, ts: Date.now() };
-    if (ev.type !== 'delta') {
+    if (ev.type !== 'delta' && ev.type !== 'queue') {
       this.events.push(ev);
       if (this.events.length > MAX_EVENTS) this.events.shift();
       fs.mkdirSync(this.dir, { recursive: true });
       fs.appendFileSync(path.join(this.dir, 'transcript.jsonl'), JSON.stringify(ev) + '\n');
     }
     for (const fn of this.listeners) fn(ev);
+    // After Stop, what was waiting is paused already; a message sent since then is meant to run.
+    if (ev.type === 'done' && !ev.ok && !this.stopping) this.queue.pause();
     // After the agent's answer, what it changed is a version named after your message.
     if (ev.type === 'done' && this.pendingVersion) {
       const label = this.pendingVersion;
@@ -215,6 +230,14 @@ export class AgentSession {
       // Without credentials a URL may carry (https://user:key@host).
       this.logger?.info(`Overlay settings: ${JSON.stringify(this.settings).replace(/\/\/[^/@"\s]+@/g, '//***@')}`);
     }
+    const permission = this.settings[before].permission ?? '';
+    if (permission !== (JSON.parse(previous)[before]?.permission ?? '')) {
+      // A running turn switches right away when the agent can do that, otherwise it applies from the next message.
+      const live = this.proc?.live && this.agent.setMode;
+      if (live) this.proc.stdin.write(this.agent.setMode(permission));
+      const { label } = this.agents[before].settings.permission.find((c) => c.value === permission);
+      this.emit({ type: 'status', text: `Permissions: ${label}${this.proc && !this.proc.over && !live ? ' (from the next message)' : ''}` });
+    }
     if (this.settings.agent !== before) {
       const resumed = this.current.started;
       this.emit({
@@ -231,6 +254,7 @@ export class AgentSession {
       label: a.label ?? name,
       version: this.available[name],
       settings: a.settings ?? {},
+      steer: !!a.steer,
     }));
     return {
       agent: this.agent.label ?? this.settings.agent,
@@ -241,11 +265,48 @@ export class AgentSession {
     };
   }
 
+  /** Starts the agent on a message, or puts it in the queue while the agent works. Returns whether it waits. */
   send({ message, element, page }) {
-    if (this.busy) throw new Error('The agent is still working on the previous message.');
-    if (this.exiting) throw new Error('The previous agent is still stopping, try again in a moment.');
     if (String(message).length > MAX_MESSAGE) throw new Error(`The message is too long (over ${MAX_MESSAGE} characters).`);
     if (this.available[this.settings.agent] === null) throw new Error(`${this.agent.label} is not installed.`);
+    if (this.busy || this.exiting) {
+      this.queue.add({ message, element, page });
+      return true;
+    }
+    this.begin({ message, element, page });
+    return false;
+  }
+
+  /** The next message from the queue. It starts from a process's event, where an exception would end the dev server. */
+  startNext(item) {
+    try {
+      this.begin(item);
+    } catch (err) {
+      this.emit({ type: 'done', ok: false, error: err.message });
+    }
+  }
+
+  /** Takes a waiting message back out, to delete or edit it. */
+  unqueue(id) {
+    return this.queue.take(id);
+  }
+
+  /** Sends a waiting message out of turn: into the running turn when the agent can read it there. */
+  sendNow(id) {
+    const item = this.queue.find(id);
+    if (!this.busy && !this.exiting) return this.begin(this.queue.take(id));
+    const proc = this.proc;
+    if (!proc?.live || !this.agent.steer) throw Object.assign(new Error("The agent can't take a message right now, it stays in the queue."), { status: 409 });
+    this.queue.take(id);
+    proc.steered = true;
+    proc.unread++;
+    const { message, element, page } = item;
+    proc.stdin.write(proc.input(buildPrompt({ message, element, page })));
+    this.emit({ type: 'user', text: message, element, page, agent: this.settings.agent, steer: true });
+  }
+
+  begin({ message, element, page }) {
+    this.stopping = null;
     const settings = this.settings[this.settings.agent];
     // The files before the agent touches them: the first version, or your edits since the last.
     this.version(this.history.state.versions.length ? 'Your edits' : 'Start');
@@ -269,6 +330,7 @@ export class AgentSession {
         settings: this.settings[this.settings.agent] ?? {},
         prompt: text,
         root: this.root,
+        rules: session.rules ?? [],
       });
     } catch (err) {
       this.emit({ type: 'done', ok: false, error: err.message });
@@ -286,6 +348,9 @@ export class AgentSession {
       detached: process.platform !== 'win32',
     });
     proc.cleanup = cleanup; // cleanup outside the process (container), see killGroup
+    // `live`: stdin is open and the turn runs, so it takes more messages and a change of permissions.
+    // `unread`: messages the agent hasn't confirmed reading (an `ack` event), the first one included.
+    Object.assign(proc, { live: !!interactive, input, unread: 1, steered: false, over: false });
     this.proc = proc;
     // After "New" the old process may still be exiting: no new agent until it has (see send).
     proc.on('close', () => this.exiting === proc && (this.exiting = null));
@@ -324,17 +389,26 @@ export class AgentSession {
           this.saveState();
           continue;
         }
+        if (ev.type === 'ack') {
+          proc.unread--;
+          continue;
+        }
         if (ev.type === 'permission') {
           // The tool's input (a whole file for Write) stays here: the answer must echo it back.
-          this.pending.set(ev.id, { input: ev.input });
+          this.pending.set(ev.id, { name: ev.name, input: ev.input, rules: ev.rules });
           ev = { ...ev, input: undefined };
         }
         if (ev.type === 'permission-answer') {
           if (!this.pending.delete(ev.id)) continue;
         }
+        // A message sent into the turn just as it ended: the agent goes on with it.
+        if (ev.type === 'done' && ev.ok && proc.steered && proc.unread > 0) continue;
         if (ev.type === 'done') {
           finished = true;
+          proc.live = false;
+          proc.over = true; // it may take a moment to exit
           ev = this.priceTurn(ev, session);
+          if (!ev.ok && this.stopping === proc) ev = { ...ev, error: 'Stopped.' };
           // The agent waits for more input on stdin; the turn is over.
           if (interactive) proc.stdin.end();
         }
@@ -391,6 +465,9 @@ export class AgentSession {
       }
     }));
 
+    // Last, when the handlers above are done with this turn.
+    proc.on('close', () => this.queue.next());
+
     // stdin errors (EPIPE after the agent exited) must not crash the dev server.
     proc.stdin.on('error', () => {});
     if (interactive) proc.stdin.write(input(text));
@@ -398,13 +475,21 @@ export class AgentSession {
     else proc.stdin.end();
   }
 
-  /** The user's answer to a `permission` event; the agent continues or tries something else. */
-  answerPermission(id, allow) {
+  /**
+   * The user's answer to a `permission` event; the agent continues or tries something else.
+   * `always`: the rules the agent suggested hold until a new conversation.
+   */
+  answerPermission(id, allow, always = false) {
     const request = this.pending.get(id);
     if (!request || !this.proc) throw Object.assign(new Error('That question is no longer open.'), { status: 404 });
     this.pending.delete(id);
-    this.proc.stdin.write(this.agent.answer({ requestId: id, input: request.input }, !!allow));
-    this.emit({ type: 'permission-answer', id, allow: !!allow });
+    const rules = allow && always ? request.rules ?? [] : [];
+    if (rules.length) {
+      this.current.rules = [...new Set([...(this.current.rules ?? []), ...rules])];
+      this.saveState();
+    }
+    this.proc.stdin.write(this.agent.answer({ requestId: id, name: request.name, input: request.input, rules }, !!allow));
+    this.emit({ type: 'permission-answer', id, allow: !!allow, always: rules.length > 0 || undefined });
   }
 
   /** Questions that can't be answered any more (the turn ended, Stop, a new conversation). */
@@ -441,6 +526,8 @@ export class AgentSession {
     if (!this.proc) return false;
     const proc = this.proc;
     this.stopping = proc;
+    proc.live = false;
+    this.queue.pause();
     killGroup(proc, 'SIGINT');
     const alive = () => proc.exitCode == null && proc.signalCode == null;
     setTimeout(() => alive() && killGroup(proc, 'SIGTERM'), 3000).unref();
@@ -451,6 +538,7 @@ export class AgentSession {
 
   /** Server shutdown: the agent runs in its own process group and wouldn't exit by itself. */
   dispose() {
+    this.disposed = true; // no next message from the queue
     // Synchronous: also called from process.on('exit'), where async work never finishes.
     if (this.proc) killGroup(this.proc, 'SIGTERM', { sync: true });
     this.proc = null;
@@ -468,6 +556,7 @@ export class AgentSession {
     this.events = [];
     fs.rmSync(path.join(this.dir, 'transcript.jsonl'), { force: true });
     this.emit({ type: 'reset' });
+    this.queue.clear();
   }
 }
 

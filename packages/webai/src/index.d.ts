@@ -110,7 +110,7 @@ export interface AgentAdapter {
   presetSessionId: boolean;
   /** Stdout is plain lines of text, not JSON. */
   raw?: boolean;
-  /** Options switchable in the panel (⚙). */
+  /** Options switchable in the panel (⚙). A `permission` list is also offered next to the message field. */
   settings?: Record<string, SettingSpec>;
   /** Once per server run before first use, returns the created paths. */
   prepare?(ctx: { root: string }): string[];
@@ -122,17 +122,29 @@ export interface AgentAdapter {
     settings: Record<string, string>;
     prompt: string;
     root: string;
+    /** What the user allowed for this conversation (`rules` of `permission` events). */
+    rules: string[];
   }): {
     cmd: string;
     args: string[];
     stdin?: boolean;
     promptInArgs?: boolean;
     env?: Record<string, string>;
+    /** Stdin stays open during the turn: for `answer`, `setMode` and `steer`. Needs `input`. */
+    interactive?: boolean;
+    /** A message as the agent's stdin takes it. */
+    input?(text: string): string;
     /** Runs after the agent is stopped, e.g. `docker rm -f` of the container. */
     cleanup?: { cmd: string; args: string[] };
   };
   /** `ctx` lives for one run, the adapter can keep state in it. */
   parse(line: any, ctx: { root: string; [key: string]: unknown }): AgentEvent[];
+  /** The agent reads messages written to stdin during a turn and confirms each with an `{ type: 'ack' }` event, the first one too. */
+  steer?: boolean;
+  /** The answer to a `permission` event, for stdin. */
+  answer?(request: { requestId: string; name?: string; input: unknown; rules: string[] }, allow: boolean): string;
+  /** A change of the `permission` setting during a turn, for stdin. Without it, it applies from the next message. */
+  setMode?(value: string): string;
   onExit?(exit: { code: number | null; signal: string | null }, ctx: { root: string; stderr?: string }): AgentEvent[];
   isMissingSession?(stderr: string): boolean;
 }

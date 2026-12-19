@@ -32,6 +32,8 @@ export function codexAgent(opts = {}) {
         ...(opts.models ?? []).map((m) => ({ value: m, label: m })),
       ],
       effort: [{ value: '', label: 'Default' }, ...['low', 'medium', 'high'].map((v) => ({ value: v, label: v }))],
+      // Only stricter than the config: a script on the page could change it too.
+      ...(opts.sandbox !== 'read-only' && { permission: [{ value: '', label: `Default (${opts.sandbox ?? 'workspace-write'})` }, { value: 'read-only', label: 'Read only' }] }),
     },
 
     prepare({ root }) {
@@ -42,7 +44,7 @@ export function codexAgent(opts = {}) {
       const flags = [
         '--json',
         '--skip-git-repo-check',
-        '--sandbox', opts.sandbox ?? 'workspace-write',
+        '--sandbox', settings.permission || opts.sandbox || 'workspace-write',
         '-c', 'approval_policy="never"',
         '-c', `developer_instructions=${tomlString(systemPrompt)}`,
       ];

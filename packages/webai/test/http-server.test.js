@@ -22,10 +22,21 @@ function stubSession(over = {}) {
     subs,
     send(b) {
       this.sent.push(b);
+      return this.busy;
+    },
+    queue: {
+      view: () => ({ paused: false, items: [] }),
+      resume() {
+        this.resumed = true;
+      },
+    },
+    unqueue: (id) => ({ id }),
+    sendNow(id) {
+      this.now = id;
     },
     setSettings: (s) => ({ got: s }),
-    answerPermission(id, allow) {
-      (this.answers ??= []).push([id, allow]);
+    answerPermission(...args) {
+      (this.answers ??= []).push(args);
     },
     stop: () => true,
     history: { list: () => [{ index: 0 }] },
@@ -104,14 +115,24 @@ test('server: API routes with a stub session', async () => {
     assert.equal((await call('POST', '/__webai/permission', { body: '{"id":"R1","allow":"yes"}' })).status, 400);
     assert.equal((await call('POST', '/__webai/permission', { body: '{"allow":true}' })).status, 400);
     assert.equal((await call('POST', '/__webai/permission', { body: '{"id":"R1","allow":true}' })).status, 200);
-    assert.deepEqual(session.answers, [['R1', true]]);
+    assert.equal((await call('POST', '/__webai/permission', { body: '{"id":"R2","allow":true,"always":true}' })).status, 200);
+    assert.deepEqual(session.answers, [['R1', true, false], ['R2', true, true]]);
 
     assert.equal((await call('POST', '/__webai/send', { body: '{"message":"  "}' })).status, 400);
-    assert.equal((await call('POST', '/__webai/send', { body: '{"message":"hi"}' })).status, 202);
+    const sent = await call('POST', '/__webai/send', { body: '{"message":"hi"}' });
+    assert.deepEqual([sent.status, JSON.parse(sent.body)], [202, { ok: true, queued: false }]);
     assert.equal(session.sent[0].message, 'hi');
     session.busy = true;
-    assert.equal((await call('POST', '/__webai/send', { body: '{"message":"hi"}' })).status, 409);
+    assert.equal(JSON.parse((await call('POST', '/__webai/send', { body: '{"message":"hi"}' })).body).queued, true);
     session.busy = false;
+
+    const queue = (body) => call('POST', '/__webai/queue', { body: JSON.stringify(body) });
+    assert.equal((await queue({ action: 'resume' })).status, 200);
+    assert.equal(session.queue.resumed, true);
+    assert.deepEqual(JSON.parse((await queue({ action: 'remove', id: 'q1' })).body), { item: { id: 'q1' } });
+    assert.equal((await queue({ action: 'now', id: 'q2' })).status, 200);
+    assert.equal(session.now, 'q2');
+    assert.equal((await queue({ action: 'other' })).status, 400);
   });
 });
 

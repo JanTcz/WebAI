@@ -7,6 +7,7 @@
 
 import { annotateHtml, injectHtml, SRC_ATTR } from '../packages/webai/src/html.js';
 import { buildPrompt } from '../packages/webai/src/prompt.js';
+import { MessageQueue } from '../packages/webai/src/queue.js';
 import { createZip, readZip } from './zip.js';
 
 const OVERLAY_URL = new URL('../packages/webai/src/client/overlay.js', import.meta.url).href;
@@ -29,6 +30,7 @@ const STORE = {
   messages: 'webai-demo:messages',
   settings: 'webai-demo:settings',
   versions: 'webai-demo:versions',
+  queue: 'webai-demo:queue',
 };
 
 /**
@@ -410,6 +412,15 @@ export class Harness {
     this.onAction = async () => {}; // buttons in the settings, wired up by the page
     this.versions = new Versions();
     this.versioning = Promise.resolve(); // versions are taken one after another
+    this.queue = new MessageQueue({
+      items: load(STORE.queue, []),
+      free: () => !this.busy,
+      start: (item) => this.startNext(item),
+      onChange: (queue) => {
+        save(STORE.queue, queue.items);
+        this.emit({ type: 'queue', ...queue.view() });
+      },
+    });
   }
 
   /** A version of the files as they are now; tells the overlay when there is a new one. */
@@ -451,12 +462,14 @@ export class Harness {
 
   emit(ev) {
     ev = { ...ev, seq: ++this.seq, ts: Date.now() };
-    if (ev.type !== 'delta') {
+    if (ev.type !== 'delta' && ev.type !== 'queue') {
       this.events.push(ev);
       if (this.events.length > MAX_EVENTS) this.events.shift();
       save(STORE.events, this.events);
     }
     for (const fn of this.listeners) fn(ev);
+    // After Stop, what was waiting is paused already; a message sent since then is meant to run.
+    if (ev.type === 'done' && !ev.ok && !this.stopped) this.queue.pause();
     // After the agent's answer, what it changed is a version named after your message.
     if (ev.type === 'done' && this.pendingVersion) {
       const label = this.pendingVersion;
@@ -583,16 +596,46 @@ export class Harness {
     this.events = [];
     save(STORE.messages, []);
     this.emit({ type: 'reset' });
+    this.queue.clear();
   }
 
   stop() {
     if (!this.abort) return false;
+    this.stopped = true;
+    this.queue.pause();
     this.abort.abort();
     return true;
   }
 
-  send({ message, element, page }) {
-    if (this.busy) throw new Error('The agent is still working on the previous message.');
+  /** Starts the agent on a message, or puts it in the queue while the agent works. Returns whether it waits. */
+  send(item) {
+    if (this.busy) {
+      this.queue.add(item);
+      return true;
+    }
+    this.begin(item);
+    return false;
+  }
+
+  /** The next message from the queue; the settings may have changed since it was sent. */
+  startNext(item) {
+    try {
+      this.begin(item);
+    } catch (err) {
+      this.emit({ type: 'done', ok: false, error: err.message });
+    }
+  }
+
+  queueAction({ action, id }) {
+    if (action === 'resume') this.queue.resume();
+    else if (action === 'remove') return { item: this.queue.take(id) };
+    else if (this.busy) throw new Error("The agent can't take a message right now, it stays in the queue.");
+    else this.startNext(this.queue.take(id));
+    return { ok: true };
+  }
+
+  begin({ message, element, page }) {
+    this.stopped = false;
     // The preview's URL (…/preview/pages/about.html) would send the model looking for that path: give it the file.
     if (page?.url?.includes('/preview/')) page = { ...page, url: decodeURI(page.url.split('/preview/').pop().split(/[?#]/)[0]) || 'index.html' };
     const p = this.provider;
@@ -679,6 +722,7 @@ export class Harness {
       this.abort = null;
       // The conversation must stay valid: a tool call without a result would make the next request fail.
       this.repairMessages();
+      this.queue.next();
     }
   }
 
@@ -785,7 +829,8 @@ export class Harness {
         // The settings show the provider's models: wait a moment for the list (it's cached after that).
         const models = () => Promise.race([this.loadModels(), new Promise((r) => setTimeout(r, 4000))]);
         if (method === 'GET' && path === '/state') return await models(), this.snapshot();
-        if (path === '/send') return this.send(body), { ok: true };
+        if (path === '/send') return { ok: true, queued: this.send(body) };
+        if (path === '/queue') return this.queueAction(body);
         if (path === '/settings') {
           const settings = this.setSettings(body);
           await models();
@@ -800,7 +845,7 @@ export class Harness {
       },
       subscribe: ({ onEvent, onReady }) => {
         for (const ev of this.events) onEvent(ev);
-        onReady({ busy: this.busy });
+        onReady({ busy: this.busy, queue: this.queue.view() });
         this.listeners.add(onEvent);
         return () => this.listeners.delete(onEvent);
       },

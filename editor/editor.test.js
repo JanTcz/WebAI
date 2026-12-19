@@ -125,3 +125,45 @@ test('editor: read_file returns a page of lines and says how to read on', async 
   assert.ok(last.startsWith('801\t.c801{}') && last.endsWith('1000\t.c1000{}'));
   assert.equal((await read({ path: 'long.html' })).length, '1\t'.length + 501); // very long lines are cut
 });
+
+test('editor: messages sent while the agent works wait in a queue; a failed turn pauses it', async () => {
+  const { Harness } = await import('./editor.js');
+  const h = new Harness({});
+  h.setSettings({ browser: { provider: 'custom', baseUrl: 'http://model.test/v1' } });
+  h.version = async () => {}; // no Cache Storage in Node
+  const answers = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => new Promise((resolve) => answers.push((status, data) => resolve(new Response(JSON.stringify(data), { status }))));
+  const reply = { choices: [{ message: { content: 'ok' } }] };
+  const user = () => h.events.filter((e) => e.type === 'user').map((e) => e.text);
+  const asked = async (n) => {
+    while (answers.length < n) await new Promise((r) => setImmediate(r));
+  };
+  const { request, subscribe } = h.transport();
+  try {
+    assert.equal((await request('POST', '/send', { message: 'one' })).queued, false);
+    for (const message of ['two', 'three', 'four']) assert.equal((await request('POST', '/send', { message })).queued, true);
+    await asked(1);
+    let ready;
+    subscribe({ onEvent() {}, onReady: (r) => (ready = r) });
+    assert.deepEqual([ready.busy, ready.queue.items.length], [true, 3]);
+    await assert.rejects(request('POST', '/queue', { action: 'now', id: h.queue.items[0].id }), /stays in the queue/);
+
+    answers[0](200, reply);
+    await asked(2);
+    assert.deepEqual(user(), ['one', 'two']);
+    answers[1](400, { error: 'no' });
+    while (h.busy) await new Promise((r) => setImmediate(r));
+    assert.equal(h.queue.paused, true);
+
+    const { item } = await request('POST', '/queue', { action: 'remove', id: h.queue.items[0].id });
+    assert.equal(item.message, 'three');
+    await request('POST', '/queue', { action: 'now', id: h.queue.items[0].id });
+    await asked(3);
+    assert.deepEqual(user(), ['one', 'two', 'four']);
+    answers[2](200, reply);
+    while (h.busy) await new Promise((r) => setImmediate(r));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

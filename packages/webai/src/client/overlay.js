@@ -15,6 +15,7 @@ const MIN_H = 320;
 const STORE_TRIGGERS = 'webai:triggers';
 const STORE_TAB = 'webai:tab';
 const STORE_NAV = 'webai:nav';
+const STORE_NOTICE = 'webai:notice';
 
 const TRIGGERS = [
   ['shift-click', 'Shift + click'],
@@ -40,7 +41,7 @@ export function start(cfg) {
  * Transport to the dev server. Interface:
  * - `request(method, path, body)` → data; failures throw an Error with a readable message
  * - `subscribe({ onEvent, onReady, onLost, onPing, onCommand, tab })` → unsubscribe function (`onPing`, `onCommand`, `tab` are optional); first
- *   replays the whole history, then `onReady({ busy })`, then live events
+ *   replays the whole history, then `onReady({ busy, queue })`, then live events
  */
 export function httpTransport(cfg) {
   return {
@@ -86,6 +87,7 @@ class Overlay {
     this.transport = cfg.transport ?? httpTransport(cfg);
     this.target = null;
     this.busy = false;
+    this.queue = { paused: false, items: [] };
     this.live = null;
     this.unsubscribe = null;
     this.mount();
@@ -107,6 +109,8 @@ class Overlay {
     }
     if (open) this.open();
     this.watchTarget();
+    document.addEventListener('visibilitychange', () => this.drawNotice());
+    this.drawNotice(); // a reload after the agent's changes keeps it
     // No selection came back from the last page load: tell the server (a stale one would otherwise stay).
     if (capture && !this.target) this.reportSelection();
   }
@@ -134,12 +138,13 @@ class Overlay {
         <div class="settings" hidden></div>
         <div class="log"></div>
         <div class="activity" hidden></div>
+        <div class="queue" hidden></div>
         <div class="target" hidden><code></code><button title="Don't send the element">×</button></div>
         <form>
           <textarea rows="2" placeholder="${TOUCH ? 'What should change? (◎ picks an element)' : 'What should happen to the element? Enter sends, Shift+Enter adds a new line'}"></textarea>
-          <button type="submit" class="send">Send</button>
+          <div class="buttons"><button type="submit" class="send">Send</button><button type="button" class="stop" hidden>Stop</button></div>
         </form>
-        <footer class="hint"></footer>
+        <footer><select class="mode" hidden aria-label="Permissions" title="What the agent may do without asking"></select><span class="hint"></span></footer>
         <div class="grip nw" data-grip="-1,-1"></div><div class="grip ne" data-grip="1,-1"></div>
         <div class="grip sw" data-grip="-1,1"></div><div class="grip se" data-grip="1,1"></div>
       </section>`;
@@ -148,7 +153,7 @@ class Overlay {
       hover: $('.hover'), label: $('.hover .label'), pick: $('.pick'), panel: $('.panel'),
       agent: $('.agent'), log: $('.log'), activity: $('.activity'), target: $('.target'), targetCode: $('.target code'),
       form: $('form'), input: $('textarea'), send: $('.send'), fab: $('.fab'), settings: $('.settings'),
-      gear: $('.gear'), hint: $('.hint'), banner: $('.banner'), pickbtn: $('.pickbtn'),
+      gear: $('.gear'), hint: $('.hint'), stop: $('.stop'), queue: $('.queue'), mode: $('.mode'), banner: $('.banner'), pickbtn: $('.pickbtn'),
       versions: $('.versions'), vnum: $('.vnum'), back: $('.back'), fwd: $('.fwd'),
     };
     this.el.back.onclick = () => this.restoreVersion(this.history.current - 1);
@@ -166,12 +171,17 @@ class Overlay {
     $('.target button').onclick = () => this.setTarget(null);
     this.el.form.onsubmit = (e) => {
       e.preventDefault();
-      this.busy ? this.stop() : this.send();
+      this.send();
     };
+    this.el.stop.onclick = () => this.stop();
+    this.el.mode.onchange = () => this.changeMode();
     this.el.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        if (!this.busy) this.send();
+        this.send();
+      } else if (e.key === 'ArrowUp' && !this.el.input.value && this.lastMessage) {
+        e.preventDefault();
+        this.setInput(this.lastMessage);
       }
     });
     this.applySide();
@@ -464,6 +474,7 @@ class Overlay {
     this.el.settings.hidden = !show;
     this.el.log.hidden = show;
     this.el.form.hidden = show;
+    this.el.queue.hidden = show || !this.queue.items.length;
     this.el.gear.classList.toggle('active', show);
     this.el.target.hidden = show || !this.target;
     if (show) await this.renderSettings();
@@ -478,7 +489,7 @@ class Overlay {
       box.textContent = err.message;
       return;
     }
-    this.el.agent.textContent = state.agent;
+    this.showState(state);
     const current = state.agents.find((a) => a.name === state.settings.agent);
     const mine = state.settings[current.name] ?? {};
     // Choices with a `group` go into <optgroup>s, in the order the groups first appear.
@@ -580,7 +591,8 @@ class Overlay {
       onPing: () => (this.lastPingAt = Date.now()),
       onCommand: (cmd) => this.command(cmd),
       tab: this.tab,
-      onReady: ({ busy }) => {
+      onReady: ({ busy, queue }) => {
+        this.showQueue(queue ?? { paused: false, items: [] });
         this.caughtUp = true; // events from here on are new, not the replayed history
         this.setBusy(busy);
         this.scroll(true);
@@ -590,8 +602,102 @@ class Overlay {
         this.unsubscribe = null;
       },
     });
-    this.api('GET', '/state').then((s) => (this.el.agent.textContent = s.agent)).catch(() => {});
+    this.api('GET', '/state').then((s) => this.showState(s)).catch(() => {});
     this.loadHistory();
+  }
+
+  /** What the panel shows of the server's state: the agent, its permission modes, whether it reads messages mid-turn. */
+  showState(state) {
+    this.el.agent.textContent = state.agent;
+    const agent = state.agents.find((a) => a.name === state.settings.agent);
+    this.agentName = agent.name;
+    this.canSteer = !!agent.steer;
+    const modes = agent.settings.permission ?? [];
+    this.el.mode.replaceChildren(...modes.map((m) => new Option(m.label, m.value)));
+    this.el.mode.value = state.settings[agent.name]?.permission ?? '';
+    this.el.mode.hidden = modes.length < 2;
+    this.showQueue(this.queue);
+  }
+
+  async changeMode() {
+    try {
+      await this.api('POST', '/settings', { [this.agentName]: { permission: this.el.mode.value } });
+    } catch (err) {
+      this.line('error', err.message);
+      this.scroll(true);
+    }
+    // What the server accepted, also after an error.
+    this.api('GET', '/state').then((s) => this.showState(s)).catch(() => {});
+  }
+
+  // ---------- queue ----------
+
+  showQueue(queue) {
+    this.queue = queue;
+    const { items, paused } = queue;
+    this.el.queue.hidden = !items.length || !this.el.settings.hidden;
+    const button = (text, title, run) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      b.title = b.ariaLabel = title;
+      b.onclick = () => run().catch((err) => {
+        this.line('error', err.message);
+        this.scroll(true);
+      });
+      return b;
+    };
+    const act = (action, id) => this.api('POST', '/queue', { action, id });
+    const head = document.createElement('div');
+    head.className = 'head';
+    const title = document.createElement('span');
+    title.textContent = paused ? `Paused, ${items.length} waiting` : `${items.length} waiting`;
+    head.append(title);
+    if (paused) head.append(button('Continue', 'Send the waiting messages', () => act('resume')));
+    this.el.queue.replaceChildren(head, ...items.map((item) => {
+      const row = document.createElement('div');
+      row.className = 'item';
+      const text = document.createElement('span');
+      text.textContent = item.text;
+      text.title = [item.where, item.text].filter(Boolean).join('\n');
+      row.append(text);
+      if (!this.busy || this.canSteer) {
+        row.append(button('↑', this.busy ? 'Send now, into the running turn' : 'Send now', () => act('now', item.id)));
+      }
+      row.append(
+        button('✎', 'Edit', async () => {
+          const taken = (await act('remove', item.id)).item;
+          this.setInput([taken.message, this.el.input.value.trim()].filter(Boolean).join('\n'));
+          this.setTarget(taken.element ?? null, taken.element ? findElement(taken.element, this.cfg.srcAttr) : null);
+        }),
+        button('×', 'Delete', () => act('remove', item.id)),
+      );
+      return row;
+    }));
+  }
+
+  setInput(text) {
+    this.el.input.value = text;
+    if (text) sessionStorage.setItem(STORE_DRAFT, text);
+    else sessionStorage.removeItem(STORE_DRAFT);
+    this.el.input.focus();
+  }
+
+  // ---------- notice in the tab's title ----------
+
+  /** ✓ finished, ? the agent asks: only while the tab is in the background. */
+  notify(mark) {
+    if (!document.hidden) return;
+    sessionStorage.setItem(STORE_NOTICE, mark);
+    this.drawNotice();
+  }
+
+  drawNotice() {
+    const mark = sessionStorage.getItem(STORE_NOTICE);
+    if (!mark) return;
+    document.title = document.title.replace(/^\([✓?]\) /, '');
+    if (document.hidden) document.title = `(${mark}) ${document.title}`;
+    else sessionStorage.removeItem(STORE_NOTICE);
   }
 
   // ---------- versions ----------
@@ -628,21 +734,26 @@ class Overlay {
 
   async send() {
     const message = this.el.input.value.trim();
-    if (!message) return;
+    if (!message || this.sending) return;
+    this.sending = true; // a second Enter before the answer would send it twice
     // After an edit and reload the element may have moved or disappeared: describe it again.
     if (this.target && this.targetEl?.isConnected) this.target = describe(this.targetEl, this.cfg.srcAttr);
-    this.setBusy(true);
+    const idle = !this.busy;
+    if (idle) this.setBusy(true);
     try {
       await this.api('POST', '/send', {
         message,
         element: this.target,
         page: { url: location.pathname + location.search, title: document.title },
       });
-      this.el.input.value = '';
-      sessionStorage.removeItem(STORE_DRAFT);
+      // What was typed while it was being sent stays.
+      if (this.el.input.value.trim() === message) this.setInput('');
     } catch (err) {
-      this.setBusy(false);
+      if (idle) this.setBusy(false);
       this.line('error', err.message);
+      this.scroll(true);
+    } finally {
+      this.sending = false;
     }
   }
 
@@ -661,8 +772,10 @@ class Overlay {
 
   setBusy(busy) {
     this.busy = busy;
-    this.el.send.textContent = busy ? 'Stop' : 'Send';
-    this.el.send.classList.toggle('stop', busy);
+    this.el.send.textContent = busy ? 'Queue' : 'Send';
+    this.el.send.title = busy ? 'Sent when the agent finishes' : '';
+    this.el.stop.hidden = !busy;
+    this.showQueue(this.queue); // its buttons depend on it
     this.el.panel.classList.toggle('busy', busy);
     this.el.fab.classList.toggle('busy', busy);
     this.trackActivity(busy);
@@ -716,6 +829,7 @@ class Overlay {
 
   /** While the agent works: elapsed time, time since its last output, and whether the connection is alive. */
   trackActivity(busy) {
+    if (busy && this.activityTimer && !this.el.activity.hidden) return; // the same turn goes on
     clearInterval(this.activityTimer);
     this.el.activity.hidden = !busy;
     if (!busy) return;
@@ -749,11 +863,15 @@ class Overlay {
         this.live = null;
         this.setBusy(false);
         break;
+      case 'queue':
+        this.showQueue(ev);
+        break;
       case 'user': {
+        this.lastMessage = ev.text;
         const div = this.line('user', '');
         div.textContent = ev.text;
         const where = ev.element?.src ?? ev.element?.selector;
-        const how = [ev.agent, ev.settings?.model, ev.settings?.effort].filter(Boolean).join(' · ');
+        const how = [ev.steer && 'added to the running turn', ev.agent, ev.settings?.model, ev.settings?.effort].filter(Boolean).join(' · ');
         if (where || how) {
           const chip = document.createElement('code');
           chip.textContent = [where, how].filter(Boolean).join('  ·  ');
@@ -798,24 +916,34 @@ class Overlay {
         const deny = document.createElement('button');
         deny.textContent = 'Deny';
         deny.className = 'deny';
-        for (const [button, ok] of [[allow, true], [deny, false]]) {
+        const always = document.createElement('button');
+        always.textContent = 'Allow in this conversation';
+        always.title = (ev.rules ?? []).join('\n');
+        const buttons = ev.rules?.length ? [allow, always, deny] : [allow, deny];
+        for (const button of buttons) {
           button.onclick = () => {
-            allow.disabled = deny.disabled = true;
-            this.api('POST', '/permission', { id: ev.id, allow: ok }).catch((err) => {
-              allow.disabled = deny.disabled = false;
+            for (const b of buttons) b.disabled = true;
+            this.api('POST', '/permission', { id: ev.id, allow: button !== deny, always: button === always }).catch((err) => {
+              for (const b of buttons) b.disabled = false;
               this.line('error', err.message);
             });
           };
         }
         const label = document.createElement('b');
         label.textContent = 'Allow this? ';
-        div.append(label, ask, allow, deny);
+        if (ev.plan) {
+          label.textContent = 'Carry out this plan? ';
+          ask.className = 'plan';
+          ask.innerHTML = render(ev.plan);
+        }
+        div.append(label, ask, ...buttons);
+        if (this.caughtUp) this.notify('?');
         break;
       }
       case 'permission-answer': {
         const div = [...this.el.log.querySelectorAll('.msg.permission')].find((d) => d.dataset.id === ev.id);
         if (!div) break;
-        div.querySelector('b').textContent = ev.cancelled ? 'Not answered: ' : ev.allow ? 'Allowed: ' : 'Denied: ';
+        div.querySelector('b').textContent = ev.cancelled ? 'Not answered: ' : ev.always ? 'Allowed in this conversation: ' : ev.allow ? 'Allowed: ' : 'Denied: ';
         div.classList.add(ev.allow ? 'allowed' : 'answered');
         div.querySelectorAll('button').forEach((b) => b.remove());
         break;
@@ -836,6 +964,7 @@ class Overlay {
         const meta = [ev.durationMs && `${Math.round(ev.durationMs / 1000)} s`, ev.costUsd != null && `$${ev.costUsd.toFixed(3)}`]
           .filter(Boolean).join(' · ');
         if (ev.ok) this.line('meta', meta ? `done · ${meta}` : 'done');
+        if (this.caughtUp && (this.queue.paused || !this.queue.items.length)) this.notify('✓');
         break;
       }
     }
@@ -1100,7 +1229,7 @@ function markdown(src) {
     .join('');
 }
 
-const SETTING_LABELS = { model: 'Model', effort: 'Effort', thinking: 'Thinking', provider: 'Provider' };
+const SETTING_LABELS = { permission: 'Permissions', model: 'Model', effort: 'Effort', thinking: 'Thinking', provider: 'Provider' };
 const SETTING_HINTS = {
   model: 'Switching models mid-conversation makes the next message more expensive once, because the new model has to write the whole context to the cache again.',
 };
@@ -1196,6 +1325,7 @@ header button.active { background: #7c5cff; border-color: #7c5cff; }
 .settings label.check { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
 .settings .meta { color: #8f8fa8; font-size: 12px; }
 header { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #2a2a3c; }
+header strong { white-space: nowrap; }
 header .agent { color: #8f8fa8; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .versions { display: flex; align-items: center; gap: 2px; font-size: 12px; color: #8f8fa8; }
 .versions button { padding: 1px 6px; font-size: 10px; }
@@ -1222,6 +1352,7 @@ button:hover { background: #34344a; }
 .msg.denied { color: #ffb020; font-size: 12px; }
 .msg.permission { background: #2a2418; border: 1px solid #5c4a1e; border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #ffd37a; }
 .msg.permission span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.msg.permission .plan { display: block; margin-top: 4px; font-family: inherit; color: #e7e7ee; word-break: normal; }
 .msg.permission button { margin: 6px 6px 0 0; font: inherit; padding: 2px 12px; border: 0; border-radius: 6px; background: #7c5cff; color: #fff; cursor: pointer; }
 .msg.permission button.deny { background: #3a3a50; }
 .msg.permission button:disabled { opacity: 0.5; cursor: default; }
@@ -1243,8 +1374,15 @@ textarea {
 }
 textarea:focus { border-color: #7c5cff; }
 .send { background: #7c5cff; border-color: #7c5cff; color: #fff; }
-.send.stop { background: #b33a3a; border-color: #b33a3a; }
+.buttons { display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; }
+.stop { background: #b33a3a; border-color: #b33a3a; color: #fff; }
+.queue { margin: 0 10px 6px; padding: 4px 8px; max-height: 30%; overflow-y: auto; background: #1e1e2b; border: 1px solid #33334a; border-radius: 6px; font-size: 12px; flex-shrink: 0; }
+.queue .head, .queue .item { display: flex; align-items: center; gap: 4px; padding: 2px 0; }
+.queue .head { color: #8f8fa8; }
+.queue span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue button { padding: 1px 7px; }
 .panel.busy header strong::after { content: " ●"; color: #7c5cff; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .2; } }
-footer { padding: 0 10px 8px; color: #6f6f88; font-size: 11px; }
+footer { display: flex; align-items: center; gap: 8px; padding: 0 10px 8px; color: #6f6f88; font-size: 11px; }
+.mode { font: inherit; color: #b9b9cc; background: #101018; border: 1px solid #33334a; border-radius: 6px; padding: 2px 4px; max-width: 50%; }
 `;

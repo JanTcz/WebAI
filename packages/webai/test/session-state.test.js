@@ -104,7 +104,6 @@ test('session: cannot switch agents while busy', async () => {
   await ready;
   assert.throws(() => s.setSettings({ agent: 'other' }), { status: 409 });
   s.setSettings({ agent: 'fake' }); // the same agent is fine
-  assert.throws(() => s.send(msg()), /still working/);
   assert.throws(() => s.restoreVersion(0), { status: 409 });
   s.stop();
   await next(s, 'done');
@@ -249,8 +248,12 @@ test('session: after New no agent starts until the old one has exited; overlong 
   await ready;
   const old = s.proc;
   s.reset();
-  assert.throws(() => s.send(msg()), /still stopping/);
+  assert.equal(s.send(msg('next')), true, 'it waits');
+  assert.equal(s.busy, false);
+  assert.throws(() => s.sendNow(s.queue.items[0].id), { status: 409 });
+  const started = next(s, 'user');
   await new Promise((r) => old.once('close', r));
+  assert.equal((await started).text, 'next');
   assert.equal(s.exiting, null);
   assert.throws(() => s.send({ message: 'x'.repeat(20_001) }), /too long/);
   s.dispose();
